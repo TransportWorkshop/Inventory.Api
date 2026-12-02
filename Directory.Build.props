@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <TestingPlatformCommandLineArguments>--results-directory "$(MSBuildThisFileDirectory)artifacts/TestResults"</TestingPlatformCommandLineArguments>
+  </PropertyGroup>
+</Project>
