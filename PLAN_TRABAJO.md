@@ -69,6 +69,17 @@ El entorno es académico y usa solo datos ficticios.
 - Ningún PR se aprueba a sí mismo.
 - Los PR deben ser pequeños, con una tarea por PR.
 - Al terminar cada día, cada integrante registra su avance o bloqueo en la sección de registro.
+- Nadie hace push directo a `main`. El plan Free no permite proteger ramas en repositorios privados, así que esta norma la controla el líder técnico.
+
+## Repositorios y entornos
+
+| Recurso | Dirección |
+|---|---|
+| Organización | https://github.com/TransportWorkshop |
+| API | https://github.com/TransportWorkshop/Inventory.Api |
+| Web | https://github.com/TransportWorkshop/Inventory.Web |
+| API publicada | https://transportworkshop-inventory-api.onrender.com |
+| Web publicada | https://transportworkshop-inventory.pages.dev |
 
 ## Flujo de Git
 
@@ -95,7 +106,7 @@ Las jornadas son una secuencia flexible, no fechas límite. «Líder» se refier
 
 ### Jornada 1: proyectos base, Git, infraestructura y primer despliegue
 
-- **Líder**: crear la organización y los repositorios privados, proteger `main` y dar acceso al equipo.
+- **Líder**: crear la organización y los repositorios privados, y dar acceso al equipo.
 - **Líder**: crear Atlas M0, el servicio de Render y el proyecto de Cloudflare Pages, y cargar las variables y secretos.
 - **Líder**: hacer el primer despliegue y verificar la URL pública.
 - **Líder**: asignar integrantes a BE y FE en este archivo.
@@ -250,8 +261,12 @@ Las jornadas son una secuencia flexible, no fechas límite. «Líder» se refier
 Los integrantes se asignan cuando estén definidos. Formato: `- [ ] J<n> <tarea> — <integrante> — <rama>`.
 
 **Jornada 1**
-- [ ] J1 Crear organización y repositorios — Líder
-- [ ] J1 Configurar Atlas, Render y Cloudflare Pages — Líder
+- [x] J1 Crear organización, repositorios y CI — Líder
+- [ ] J1 Crear Atlas M0: usuario `inventory-app` y acceso de red `0.0.0.0/0` — Líder
+- [ ] J1 Crear el servicio de Render y cargar `Mongo__ConnectionString` y `Cors__AllowedOrigins__0` — Líder
+- [ ] J1 Crear el proyecto de Cloudflare Pages y cargar los secretos y variables de Actions en Inventory.Web — Líder
+- [ ] J1 Verificar el primer despliegue público — Líder
+- [ ] J1 Invitar al equipo a la organización con rol Member — Líder
 - [ ] J1 Onboarding backend — BE
 - [ ] J1 Onboarding frontend — FE
 
@@ -259,7 +274,7 @@ Los integrantes se asignan cuando estén definidos. Formato: `- [ ] J<n> <tarea>
 
 | Fecha | Integrante | Avance | Bloqueo |
 |---|---|---|---|
-| 2026-12-02 | Líder | Proyectos base, CI, instrucciones y plan creados | Faltan la organización de GitHub y las cuentas de Render, Atlas y Cloudflare |
+| 2026-12-02 | Líder | Proyectos base, organización TransportWorkshop, repositorios privados y CI en verde (incluye MongoDB real y Docker) | Faltan las cuentas de Atlas, Render y Cloudflare |
 
 ## Preparación de demostraciones
 

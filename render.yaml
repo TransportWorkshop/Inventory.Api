@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: inventory-api
+    name: transportworkshop-inventory-api
     runtime: docker
     plan: free
     region: oregon
