@@ -1,0 +1,10 @@
+artifacts/
+bin/
+obj/
+TestResults/
+*.user
+*.suo
+.vs/
+.idea/
+.env
+appsettings.*.local.json
