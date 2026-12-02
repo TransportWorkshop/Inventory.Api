@@ -58,7 +58,7 @@ La prueba contra MongoDB real solo se ejecuta si existe la variable `INVENTORY_T
 
 ## Despliegue en Render (plan Free)
 
-1. Crear un **Web Service** desde el repositorio con runtime **Docker**, plan **Free** y rama `main`. También se puede crear con el Blueprint `render.yaml`. Si el Blueprint pide tarjeta, crear el servicio manualmente.
+1. Crear un **Web Service** llamado `transportworkshop-inventory-api` desde el repositorio, con runtime **Docker**, plan **Free** y rama `main`. También se puede crear con el Blueprint `render.yaml`. Si el Blueprint pide tarjeta, crear el servicio manualmente.
 2. Configurar las siguientes opciones:
    - Health Check Path: `/api/health`.
    - Auto-Deploy: **After CI Checks Pass**.
