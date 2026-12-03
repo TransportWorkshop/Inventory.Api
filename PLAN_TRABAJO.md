@@ -4,7 +4,7 @@ Este archivo es la referencia diaria del equipo. El líder técnico lo actualiza
 
 ## Objetivo general
 
-Construir un sistema web para gestionar el inventario de repuestos de un taller de transporte. El sistema debe registrar el catálogo, los movimientos de stock asociados a vehículos y órdenes de trabajo, el historial y las alertas de stock mínimo. Se publica en una URL pública para mostrar avances a los profesores.
+Construir un sistema web para gestionar el inventario de repuestos de un taller de transporte. El sistema debe registrar el catálogo, los movimientos de stock asociados a vehículos y órdenes de trabajo, el historial y las alertas de stock mínimo. Por ahora se ejecuta solo en local, sin infraestructura online, y las demostraciones se hacen desde el equipo del líder técnico.
 
 ## Alcance
 
@@ -26,19 +26,20 @@ El entorno es académico y usa solo datos ficticios.
 
 ## Arquitectura acordada
 
-| Pieza | Tecnología | Repositorio | Hosting |
+| Pieza | Tecnología | Repositorio | Ejecución local |
 |---|---|---|---|
-| API | .NET 10, C# 14, ASP.NET Core Controllers, MongoDB.Driver, xUnit v3 | Inventory.Api | Render Free (Docker) |
-| Web | React 19, TypeScript estricto, Vite, ESLint | Inventory.Web | Cloudflare Pages Free |
-| Datos | MongoDB 8 (replica set local con Docker Compose) | — | MongoDB Atlas Free (M0) |
+| API | .NET 10, C# 14, ASP.NET Core Controllers, MongoDB.Driver, xUnit v3 | Inventory.Api | `dotnet run`, en http://localhost:5080 |
+| Web | React 19, TypeScript estricto, Vite, ESLint | Inventory.Web | `npm run dev`, en http://localhost:5173 |
+| Datos | MongoDB Community Server 9.0, replica set `rs0` de un nodo, base `TransportWorkshop` | — | Servicio de Windows `MongoDB` |
 | CI | GitHub Actions | ambos | GitHub Free |
 
 - La API es un único proyecto de aplicación, organizado por carpetas de funcionalidad cuando hagan falta.
 - Los errores se devuelven con ProblemDetails.
 - Los contratos se publican en OpenAPI (`/openapi/v1.json`) y se prueban en Swagger UI (`/swagger`).
 - El frontend accede a la API solo a través de `src/api/client.ts`.
-- En local, el frontend usa el proxy de Vite. En producción usa `VITE_API_BASE_URL`.
-- Los secretos se guardan en user-secrets (local), variables de Render y secretos de GitHub. Nunca en Git.
+- El frontend llega a la API a través del proxy de Vite.
+- La configuración de MongoDB está en `appsettings.Development.json` y se puede reemplazar con variables de entorno o user-secrets. Los secretos nunca van en Git.
+- Sin Docker ni infraestructura online por ahora.
 - Las reglas de código están en `AGENTS.md` de cada repositorio. Son de cumplimiento obligatorio.
 
 ## Responsabilidades
@@ -78,8 +79,6 @@ El entorno es académico y usa solo datos ficticios.
 | Organización | https://github.com/TransportWorkshop |
 | API | https://github.com/TransportWorkshop/Inventory.Api |
 | Web | https://github.com/TransportWorkshop/Inventory.Web |
-| API publicada | https://transportworkshop-inventory-api.onrender.com |
-| Web publicada | https://transportworkshop-inventory.pages.dev |
 
 ## Flujo de Git
 
@@ -92,34 +91,34 @@ El entorno es académico y usa solo datos ficticios.
 
 No se usan ramas permanentes aparte de `main`.
 
-## Procedimiento de despliegue
+## Entorno local de cada integrante
 
-- **API**: cada merge a `main` dispara la CI. Si los checks pasan, Render despliega automáticamente (Auto-Deploy *After CI Checks Pass*). Health check: `/api/health`.
-- **Web**: cada merge a `main` dispara la CI. Si compila, el job `deploy` publica `dist/` en Cloudflare Pages.
-- **Verificación posterior**: abrir la URL de Pages y confirmar el estado «API y base de datos operativas». La primera carga puede tardar cerca de un minuto por la suspensión de Render Free.
-- **Rollback**: usar *Rollback* en el panel de Render o *Rollback to this deployment* en Cloudflare Pages, y luego revertir el commit en `main`.
-- Los pasos detallados de configuración están en el README de cada repositorio.
+1. Clonar los dos repositorios en carpetas separadas.
+2. En Inventory.Api, ejecutar una sola vez `powershell -ExecutionPolicy Bypass -File scripts/setup-mongodb.ps1`. Instala MongoDB Server, Shell y Compass, y configura el replica set `rs0`.
+3. En Inventory.Api, ejecutar `dotnet run --project src/Inventory.Api`. Se abre Swagger.
+4. En Inventory.Web, ejecutar `npm install` y luego `npm run dev`, y abrir http://localhost:5173.
+5. Comprobar que el indicador muestra «API y base de datos operativas».
+
+El despliegue online queda pospuesto hasta que el líder técnico lo decida.
 
 ## Planificación por jornadas
 
 Las jornadas son una secuencia flexible, no fechas límite. «Líder» se refiere al líder técnico. BE es backend y FE es frontend.
 
-### Jornada 1: proyectos base, Git, infraestructura y primer despliegue
+### Jornada 1: proyectos base, Git y entorno local
 
-- **Líder**: crear la organización y los repositorios privados, y dar acceso al equipo.
-- **Líder**: crear Atlas M0, el servicio de Render y el proyecto de Cloudflare Pages, y cargar las variables y secretos.
-- **Líder**: hacer el primer despliegue y verificar la URL pública.
-- **Líder**: asignar integrantes a BE y FE en este archivo.
-- **BE**: clonar Inventory.Api, levantar Mongo con Docker Compose y ejecutar la API y las pruebas.
+- **Líder**: invitar al equipo a la organización TransportWorkshop y asignar integrantes a BE y FE en este archivo.
+- **BE**: clonar Inventory.Api y preparar el entorno local siguiendo la sección «Entorno local».
+- **BE**: ejecutar las pruebas con `INVENTORY_TEST_MONGO`, que incluyen persistencia y transacciones.
 - **BE**: abrir un PR de prueba (`feature/onboarding-be`) que agregue su nombre al registro.
-- **FE**: clonar Inventory.Web, ejecutar contra la API local y confirmar el indicador de estado.
+- **FE**: clonar Inventory.Web, ejecutarlo contra la API local y confirmar el indicador en verde.
 - **FE**: abrir un PR de prueba (`feature/onboarding-fe`).
-- **Dependencias**: las tareas de BE y FE requieren que el líder haya creado los repositorios y dado acceso.
-- **Resultado**: los dos proyectos se ejecutan en local para todos y la URL pública muestra el estado real de la API.
+- **Dependencias**: las tareas de BE y FE requieren que el líder haya dado acceso a los repositorios.
+- **Resultado**: todos los integrantes ejecutan MongoDB, la API y el frontend en su equipo.
 - **Verificación**:
   - CI en verde en ambos repositorios.
-  - `/api/ready` devuelve 200 en Render.
-  - El indicador muestra el estado verde en Pages.
+  - `/api/ready` devuelve 200 en local.
+  - El indicador del frontend está en verde.
 
 ### Jornada 2: modelo de datos, contratos API, diseño visual y navegación
 
@@ -242,8 +241,8 @@ Las jornadas son una secuencia flexible, no fechas límite. «Líder» se refier
   - Revisar el rendimiento y los índices.
   - Cargar datos ficticios de demostración.
 - **Dependencias**: las jornadas 3 a 8.
-- **Resultado**: sistema integrado en producción.
-- **Verificación**: recorrido completo en la URL pública.
+- **Resultado**: sistema integrado y funcionando en local.
+- **Verificación**: recorrido completo en el entorno local del líder técnico.
 
 ### Jornada 10: pruebas, correcciones y demostración académica
 
@@ -254,7 +253,7 @@ Las jornadas son una secuencia flexible, no fechas límite. «Líder» se refier
 - **Resultado**: versión estable desplegada.
 - **Verificación**:
   - CI en verde.
-  - Demo ensayada en la URL pública.
+  - Demo ensayada en el equipo del líder técnico.
 
 ## Tareas por integrante
 
@@ -262,26 +261,24 @@ Los integrantes se asignan cuando estén definidos. Formato: `- [ ] J<n> <tarea>
 
 **Jornada 1**
 - [x] J1 Crear organización, repositorios y CI — Líder
-- [ ] J1 Crear Atlas M0: usuario `inventory-app` y acceso de red `0.0.0.0/0` — Líder
-- [ ] J1 Crear el servicio de Render y cargar `Mongo__ConnectionString` y `Cors__AllowedOrigins__0` — Líder
-- [ ] J1 Crear el proyecto de Cloudflare Pages y cargar los secretos y variables de Actions en Inventory.Web — Líder
-- [ ] J1 Verificar el primer despliegue público — Líder
+- [x] J1 Configurar MongoDB local con replica set y verificar transacciones — Líder
 - [ ] J1 Invitar al equipo a la organización con rol Member — Líder
-- [ ] J1 Onboarding backend — BE
-- [ ] J1 Onboarding frontend — FE
+- [ ] J1 Onboarding backend — BE — feature/onboarding-be
+- [ ] J1 Onboarding frontend — FE — feature/onboarding-fe
 
 ## Registro de avances y bloqueos
 
 | Fecha | Integrante | Avance | Bloqueo |
 |---|---|---|---|
-| 2026-12-02 | Líder | Proyectos base, organización TransportWorkshop, repositorios privados y CI en verde (incluye MongoDB real y Docker) | Faltan las cuentas de Atlas, Render y Cloudflare |
+| 2026-12-02 | Líder | Proyectos base, organización TransportWorkshop, repositorios privados y CI en verde | — |
+| 2026-12-02 | Líder | Docker e infraestructura online eliminados. MongoDB local con replica set, persistencia y transacciones verificadas | — |
 
 ## Preparación de demostraciones
 
 Antes de cada demo:
 
-- Abrir la URL de la API (`/api/health`) unos minutos antes para despertar Render.
-- Confirmar que la CI de `main` está en verde y que el último despliegue corresponde al último merge.
+- Actualizar `main` en ambos repositorios y confirmar que la CI está en verde.
+- Levantar MongoDB, la API y el frontend, y comprobar el indicador en verde.
 - Usar solo datos ficticios.
 
 Guion breve:

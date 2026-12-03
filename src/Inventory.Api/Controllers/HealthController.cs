@@ -14,10 +14,11 @@ public sealed class HealthController(IMongoDatabase database) : ControllerBase
     [HttpGet("ready")]
     public async Task<IActionResult> Ready(CancellationToken cancellationToken)
     {
+        BsonDocument hello;
+
         try
         {
-            await database.RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1), cancellationToken: cancellationToken);
-            return Ok(new { status = "ready", database = "ok" });
+            hello = await database.RunCommandAsync<BsonDocument>(new BsonDocument("hello", 1), cancellationToken: cancellationToken);
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
@@ -25,5 +26,14 @@ public sealed class HealthController(IMongoDatabase database) : ControllerBase
                 title: "Base de datos no disponible",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
+
+        if (!hello.TryGetValue("setName", out var replicaSet))
+        {
+            return Problem(
+                title: "MongoDB no está configurado como replica set",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        return Ok(new { status = "ready", database = database.DatabaseNamespace.DatabaseName, replicaSet = replicaSet.AsString });
     }
 }

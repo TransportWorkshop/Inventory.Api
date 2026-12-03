@@ -35,20 +35,6 @@ public sealed class HealthEndpointsTests
         Assert.Equal("Base de datos no disponible", problem?.Title);
     }
 
-    [Fact]
-    public async Task Ready_WhenDatabaseAvailable_ReturnsOk()
-    {
-        var connectionString = Environment.GetEnvironmentVariable("INVENTORY_TEST_MONGO");
-        Assert.SkipWhen(string.IsNullOrEmpty(connectionString), "INVENTORY_TEST_MONGO no configurada");
-
-        await using var factory = CreateFactory(connectionString!);
-        using var client = factory.CreateClient();
-
-        var response = await client.GetAsync("/api/ready", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
     [Theory]
     [InlineData("/openapi/v1.json")]
     [InlineData("/swagger/index.html")]

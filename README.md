@@ -6,66 +6,63 @@ La coordinación del equipo se lleva en [PLAN_TRABAJO.md](PLAN_TRABAJO.md) y las
 
 ## Requisitos
 
-- .NET SDK 10. La versión está fijada en `global.json`.
-- MongoDB con replica set. Usar Docker Desktop con `docker-compose.yml` o una base de MongoDB Atlas.
+- Windows con .NET SDK 10. La versión está fijada en `global.json`.
+- MongoDB Community Server, MongoDB Shell y MongoDB Compass. Los instala el script de configuración.
 
-## Ejecución local
+## Configuración inicial (una sola vez)
 
-```bash
-docker compose up -d mongo
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/setup-mongodb.ps1
+```
+
+El script pide permisos de administrador y hace lo siguiente:
+- Instala con winget los paquetes oficiales que falten.
+- Configura el servicio `MongoDB` como replica set `rs0` de un solo nodo, necesario para las transacciones.
+- Lo inicializa en `mongodb://localhost:27017`.
+
+Se puede ejecutar de nuevo sin riesgo. Para administrar la base, abre MongoDB Compass y conéctate a `mongodb://localhost:27017/?replicaSet=rs0`.
+
+## Ejecución
+
+```powershell
 dotnet run --project src/Inventory.Api
 ```
 
-La API queda en `http://localhost:5080`:
+La API queda en `http://localhost:5080` y abre Swagger:
 
 | Endpoint | Uso |
 |---|---|
 | `GET /api/health` | Indica que el proceso está vivo. No consulta la base de datos. |
-| `GET /api/ready` | Hace un ping a MongoDB. Devuelve 503 con ProblemDetails si no responde. |
+| `GET /api/ready` | Consulta MongoDB. Devuelve 503 con ProblemDetails si no responde o si no es un replica set. |
 | `GET /swagger` | Swagger UI para probar los endpoints. |
 | `GET /openapi/v1.json` | Contrato OpenAPI. |
 
-Para levantar la API y Mongo en contenedores:
-
-```bash
-docker compose --profile api up --build
-```
-
-Sin Docker se puede usar una base propia de Atlas con user-secrets. La cadena de conexión nunca va en Git:
-
-```bash
-dotnet user-secrets set "Mongo:ConnectionString" "mongodb+srv://..." --project src/Inventory.Api
-```
+La base de datos `TransportWorkshop` se crea sola al guardar el primer documento.
 
 ## Pruebas
 
-```bash
+```powershell
 dotnet test
 ```
 
-La prueba contra MongoDB real solo se ejecuta si existe la variable `INVENTORY_TEST_MONGO`. En CI se define automáticamente.
+Las pruebas contra MongoDB (disponibilidad, persistencia y transacciones) usan la base `TransportWorkshopTests` y solo se ejecutan si la variable está definida:
+
+```powershell
+$env:INVENTORY_TEST_MONGO = "mongodb://localhost:27017/?replicaSet=rs0"; dotnet test
+```
 
 ## Configuración
 
+`appsettings.Development.json` ya apunta a MongoDB local. Cualquier valor se puede reemplazar con variables de entorno o con user-secrets:
+
 | Variable | Descripción |
 |---|---|
-| `Mongo__ConnectionString` | Cadena de conexión. Obligatoria. |
-| `Mongo__DatabaseName` | Nombre de la base. Por defecto `inventory`. |
-| `Cors__AllowedOrigins__0` | Origen permitido del frontend. Para agregar más, usar `__1`, `__2`, etc. |
-| `ASPNETCORE_ENVIRONMENT` | `Development` o `Production`. |
+| `Mongo__ConnectionString` | Cadena de conexión. |
+| `Mongo__DatabaseName` | Nombre de la base. Por defecto `TransportWorkshop`. |
+| `Cors__AllowedOrigins__0` | Origen permitido del frontend. Por defecto `http://localhost:5173`. |
 
-`.env.example` muestra el formato de las variables de producción.
+Las cadenas de conexión con credenciales no se guardan en Git. Se usa:
 
-## Despliegue en Render (plan Free)
-
-1. Crear un **Web Service** llamado `transportworkshop-inventory-api` desde el repositorio, con runtime **Docker**, plan **Free** y rama `main`. También se puede crear con el Blueprint `render.yaml`. Si el Blueprint pide tarjeta, crear el servicio manualmente.
-2. Configurar las siguientes opciones:
-   - Health Check Path: `/api/health`.
-   - Auto-Deploy: **After CI Checks Pass**.
-3. Cargar las variables `Mongo__ConnectionString` y `Cors__AllowedOrigins__0` desde el panel de Render. Para `Cors__AllowedOrigins__0` usar la URL de Cloudflare Pages.
-4. Preparar MongoDB Atlas en el plan Free (M0):
-   - Crear un usuario exclusivo con una contraseña fuerte.
-   - En Network Access, permitir `0.0.0.0/0`, porque Render Free no tiene IP fija.
-   - La conexión usa TLS (`mongodb+srv`).
-
-El plan Free de Render suspende el servicio tras 15 minutos sin tráfico y la primera petición tarda cerca de un minuto. El frontend muestra el estado «Iniciando el servidor» mientras espera.
+```powershell
+dotnet user-secrets set "Mongo:ConnectionString" "mongodb://..." --project src/Inventory.Api
+```
