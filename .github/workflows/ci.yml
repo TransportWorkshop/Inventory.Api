@@ -13,9 +13,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  MONGODB_VERSION: 9.0.8
+  MONGOSH_VERSION: 2.14.1
+
 jobs:
   build-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -33,10 +37,14 @@ jobs:
 
       - name: Start MongoDB replica set
         run: |
-          docker run -d --name mongo -p 27017:27017 mongo:8.0 --replSet rs0 --bind_ip_all
+          mkdir -p "$RUNNER_TEMP/mongodb/data"
+          curl -fsSL "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2404-$MONGODB_VERSION.tgz" | tar -xz -C "$RUNNER_TEMP/mongodb" --strip-components=1
+          curl -fsSL "https://downloads.mongodb.com/compass/mongosh-$MONGOSH_VERSION-linux-x64.tgz" | tar -xz -C "$RUNNER_TEMP/mongodb" --strip-components=1
+          "$RUNNER_TEMP/mongodb/bin/mongod" --replSet rs0 --dbpath "$RUNNER_TEMP/mongodb/data" --bind_ip 127.0.0.1 --fork --logpath "$RUNNER_TEMP/mongodb/mongod.log"
+          "$RUNNER_TEMP/mongodb/bin/mongosh" --quiet --eval "rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] })"
           for i in $(seq 1 30); do
-            docker exec mongo mongosh --quiet --eval "try { rs.status() } catch { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] }) } quit(db.hello().isWritablePrimary ? 0 : 1)" && exit 0
-            sleep 2
+            "$RUNNER_TEMP/mongodb/bin/mongosh" --quiet --eval "quit(db.hello().isWritablePrimary ? 0 : 1)" && exit 0
+            sleep 1
           done
           exit 1
 
@@ -44,20 +52,4 @@ jobs:
       - run: dotnet build --no-restore -c Release -warnaserror
       - run: dotnet test --no-build -c Release
         env:
-          INVENTORY_TEST_MONGO: mongodb://localhost:27017/?directConnection=true
-
-  docker:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - run: docker build -t inventory-api .
-      - name: Smoke test container
-        run: |
-          docker run -d --name api -p 8080:8080 -e Mongo__ConnectionString="mongodb://localhost:1/?directConnection=true" inventory-api
-          for i in $(seq 1 30); do
-            curl -fsS http://localhost:8080/api/health && exit 0
-            sleep 1
-          done
-          docker logs api
-          exit 1
+          INVENTORY_TEST_MONGO: mongodb://localhost:27017/?replicaSet=rs0

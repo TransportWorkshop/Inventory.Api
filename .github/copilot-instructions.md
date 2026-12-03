@@ -7,7 +7,7 @@ Proyecto: Inventory.Api, la API de gestión de inventario de repuestos de un tal
 - .NET 10, C# 14, ASP.NET Core Web API con Controllers.
 - MongoDB.Driver.
 - xUnit v3 con Microsoft.Testing.Platform y `WebApplicationFactory`.
-- Docker multi-stage, Render (producción) y MongoDB Atlas.
+- MongoDB Community Server local en Windows, replica set `rs0` de un solo nodo y base `TransportWorkshop`. Sin Docker.
 
 ## Reglas obligatorias de código
 
@@ -28,7 +28,7 @@ Proyecto: Inventory.Api, la API de gestión de inventario de repuestos de un tal
 - Un único proyecto de aplicación, `src/Inventory.Api`, y un proyecto de pruebas, `tests/Inventory.Api.Tests`.
 - Las carpetas se organizan por funcionalidad cuando hagan falta, por ejemplo `Parts/` con su controlador, modelo y servicio.
 - Errores: usar ProblemDetails (`Problem(...)`, `ValidationProblem(...)`). No devolver texto plano.
-- Configuración: usar `IOptions<T>` con validación. Los secretos van en user-secrets (local) o en variables de entorno (Render). Nunca en Git.
+- Configuración: usar `IOptions<T>` con validación. Los secretos van en user-secrets o en variables de entorno. Nunca en Git.
 - Los cambios en contratos API, modelos compartidos, dependencias o arquitectura se coordinan con el líder técnico.
 
 ## Flujo de trabajo
