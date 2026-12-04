@@ -1,10 +1,18 @@
-# Plan de trabajo: Inventario de Repuestos
+# Plan de trabajo: actual Inventario de Repuestos
 
 Este archivo es la referencia diaria del equipo. El líder técnico lo actualiza al cierre de cada jornada.
 
 ## Objetivo general
 
 Construir un sistema web para gestionar el inventario de repuestos de un taller de transporte. El sistema debe registrar el catálogo, los movimientos de stock asociados a vehículos y órdenes de trabajo, el historial y las alertas de stock mínimo. Por ahora se ejecuta solo en local, sin infraestructura online, y las demostraciones se hacen desde el equipo del líder técnico.
+
+## Avance actual
+
+Registro, login, consulta del usuario actual, gestión administrativa de usuarios y roles, JWT, Swagger y preparación idempotente de MongoDB están implementados. Los contratos y la configuración están en el [README](README.md) y OpenAPI. No se ha verificado la integración con el frontend.
+
+Pendiente de revisión del líder: contratos, registro público, rol básico, política conservadora de administradores, contraseñas, duración del JWT, dependencia JwtBearer y el comportamiento de `/api/ready` con MongoDB standalone.
+- [x] BE: Bearer en Swagger, ProblemDetails en español y límite de intentos de login.
+Jonathan debe integrar el contrato documentado en README. La política actual no permite deshabilitar ninguna cuenta administradora ni quitarle ese rol. La compatibilidad con datos anteriores está documentada en README. Inventario y demás funciones de negocio siguen pendientes.
 
 ## Alcance
 
@@ -30,7 +38,7 @@ El entorno es académico y usa solo datos ficticios.
 |---|---|---|---|
 | API | .NET 10, C# 14, ASP.NET Core Controllers, MongoDB.Driver, xUnit v3 | Inventory.Api | `dotnet run`, en http://localhost:5080 |
 | Web | React 19, TypeScript estricto, Vite, ESLint | Inventory.Web | `npm run dev`, en http://localhost:5173 |
-| Datos | MongoDB Community Server 9.0, replica set `rs0` de un nodo, base `TransportWorkshop` | — | Servicio de Windows `MongoDB` |
+| Datos | MongoDB local, replica set `rs0` de un nodo, base `TransportWorkshop` por defecto | — | Servicio local de Windows |
 | CI | GitHub Actions | ambos | GitHub Free |
 
 - La API es un único proyecto de aplicación, organizado por carpetas de funcionalidad cuando hagan falta.
@@ -39,7 +47,7 @@ El entorno es académico y usa solo datos ficticios.
 - El frontend accede a la API solo a través de `src/api/client.ts`.
 - El frontend llega a la API a través del proxy de Vite.
 - La configuración de MongoDB está en `appsettings.Development.json` y se puede reemplazar con variables de entorno o user-secrets. Los secretos nunca van en Git.
-- Sin Docker ni infraestructura online por ahora.
+- Docker no es requisito local. Replica set es obligatorio para las transacciones futuras y su prueba; Atlas sigue siendo una opción de configuración, no la infraestructura acordada para la demostración.
 - Las reglas de código están en `AGENTS.md` de cada repositorio. Son de cumplimiento obligatorio.
 
 ## Responsabilidades
@@ -48,7 +56,7 @@ El entorno es académico y usa solo datos ficticios.
 - Organiza y asigna las tareas de este plan.
 - Define y aprueba los contratos API, los modelos compartidos y las dependencias.
 - Revisa e integra todos los Pull Requests.
-- Mantiene la infraestructura, la CI y los despliegues.
+- Mantiene el entorno local y la CI; coordina cualquier despliegue futuro si se aprueba.
 - Colabora en backend y frontend.
 - Actualiza este archivo.
 
@@ -93,167 +101,96 @@ No se usan ramas permanentes aparte de `main`.
 
 ## Entorno local de cada integrante
 
-1. Clonar los dos repositorios en carpetas separadas.
-2. En Inventory.Api, ejecutar una sola vez `powershell -ExecutionPolicy Bypass -File scripts/setup-mongodb.ps1`. Instala MongoDB Server, Shell y Compass, y configura el replica set `rs0`.
-3. En Inventory.Api, ejecutar `dotnet run --project src/Inventory.Api`. Se abre Swagger.
-4. En Inventory.Web, ejecutar `npm install` y luego `npm run dev`, y abrir http://localhost:5173.
-5. Comprobar que el indicador muestra «API y base de datos operativas».
+1. Clonar los repositorios en carpetas separadas y contar con MongoDB local instalado.
+2. En la raíz de Inventory.Api, ejecutar `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-development.ps1`; configurar MongoDB local según README.
+3. Crear el administrador explícitamente según README; abrir `Inventory.Api.slnx` y ejecutar el perfil `http` en Visual Studio o `dotnet run --project .\src\Inventory.Api`.
+4. Comprobar `http://localhost:5080/api/ready` y Swagger. En Inventory.Web, ejecutar `npm install` y `npm run dev` cuando la integración esté preparada.
 
 El despliegue online queda pospuesto hasta que el líder técnico lo decida.
 
 ## Planificación por jornadas
 
-Las jornadas son una secuencia flexible, no fechas límite. «Líder» se refiere al líder técnico. BE es backend y FE es frontend.
+Secuencia flexible, no fechas límite. BE y FE implementan API y pantallas respectivamente; el líder aprueba contratos, dependencias e índices antes de iniciar cada etapa. Cada endpoint nuevo incluye pruebas.
 
 ### Jornada 1: proyectos base, Git y entorno local
 
-- **Líder**: invitar al equipo a la organización TransportWorkshop y asignar integrantes a BE y FE en este archivo.
-- **BE**: clonar Inventory.Api y preparar el entorno local siguiendo la sección «Entorno local».
-- **BE**: ejecutar las pruebas con `INVENTORY_TEST_MONGO`, que incluyen persistencia y transacciones.
-- **BE**: abrir un PR de prueba (`feature/onboarding-be`) que agregue su nombre al registro.
-- **FE**: clonar Inventory.Web, ejecutarlo contra la API local y confirmar el indicador en verde.
-- **FE**: abrir un PR de prueba (`feature/onboarding-fe`).
-- **Dependencias**: las tareas de BE y FE requieren que el líder haya dado acceso a los repositorios.
-- **Resultado**: todos los integrantes ejecutan MongoDB, la API y el frontend en su equipo.
-- **Verificación**:
-  - CI en verde en ambos repositorios.
-  - `/api/ready` devuelve 200 en local.
-  - El indicador del frontend está en verde.
+- **Líder**: invitar al equipo y asignar integrantes a BE y FE.
+- **BE**: preparar MongoDB y API, ejecutar pruebas con `INVENTORY_TEST_MONGO` y abrir PR de onboarding.
+- **FE**: ejecutar el frontend contra la API local y abrir PR de onboarding.
+- **Dependencias**: acceso a los repositorios y MongoDB local.
+- **Verificación**: CI en verde, `/api/ready` 200 e indicador del frontend en verde.
 
-### Jornada 2: modelo de datos, contratos API, diseño visual y navegación
+### Jornada 2: modelo de datos, contratos y navegación
 
-- **Líder**: definir las colecciones, los campos e índices iniciales, y redactar los contratos (rutas, DTO y códigos de error) de las jornadas 3 a 8 en este archivo.
-- **BE**:
-  - Revisar el modelo y proponer índices.
-  - Configurar el mapeo BSON (convenciones camelCase y enums como string).
-  - Crear la inicialización de índices al arrancar.
-- **FE**:
-  - Definir el layout base (cabecera, menú lateral y contenido) y la paleta.
-  - Incorporar React Router con las rutas vacías acordadas, sin pantallas simuladas.
-- **Dependencias**: BE y FE dependen del modelo y los contratos del líder.
-- **Resultado**: modelo y contratos aprobados, y navegación base desplegada.
-- **Verificación**: revisión del contrato en OpenAPI y navegación funcional en Pages.
+- **Líder**: definir colecciones, campos, índices y contratos de las jornadas 3 a 8.
+- **BE**: revisar el modelo y los índices; están implementados usuarios BSON camelCase, quedan pendientes los demás modelos y enums.
+- **FE**: definir layout y paleta, e incorporar React Router sin pantallas simuladas.
+- **Dependencias**: aprobación del líder.
+- **Verificación**: OpenAPI y navegación funcional en local.
 
 ### Jornada 3: autenticación y seguridad
 
-- **Líder**:
-  - Decidir el esquema: JWT con contraseñas hasheadas.
-  - Definir la duración del token y la política de contraseñas.
-  - Revisar CORS y los encabezados de seguridad.
-- **BE**:
-  - Implementar `POST /api/auth/login` y el hash de contraseñas.
-  - Implementar la emisión y validación de JWT.
-  - Crear el usuario administrador inicial por variable de entorno.
-  - Escribir las pruebas.
-- **FE**:
-  - Crear la pantalla de inicio de sesión.
-  - Guardar la sesión e incluir el token en el cliente HTTP.
-  - Proteger las rutas y cerrar sesión.
-  - Manejar la respuesta 401.
-- **Dependencias**: FE necesita el contrato de login y el endpoint de BE.
-- **Resultado**: acceso autenticado de punta a punta.
-- **Verificación**:
-  - Pruebas de login válido e inválido.
-  - Las rutas protegidas sin token devuelven 401.
-  - No hay secretos en el repositorio.
+- **BE**: registro, login, JWT, administrador inicial y pruebas implementados.
+- **Líder**: revisar contratos, contraseñas, duración del JWT, CORS y seguridad.
+- **FE**: integrar login, token, rutas protegidas, cierre local y respuesta 401.
+- **Dependencias**: configuración secreta, administrador inicial y contrato aprobado.
+- **Verificación**: pruebas de login válido e inválido, 401 sin token, secretos fuera de Git y flujo integrado local.
 
 ### Jornada 4: usuarios, roles, permisos y categorías
 
-- **Líder**: definir los roles (por ejemplo Administrador, Pañolero y Mecánico) y la matriz de permisos.
-- **BE**:
-  - Crear el CRUD de usuarios y la asignación de roles.
-  - Crear políticas de autorización por endpoint.
-  - Crear el CRUD de categorías con nombre único.
-  - Escribir las pruebas.
-- **FE**:
-  - Crear las pantallas de usuarios y categorías.
-  - Mostrar u ocultar acciones según el rol.
-- **Dependencias**: la autenticación de la jornada 3.
-- **Resultado**: administración de usuarios y categorías con permisos efectivos.
-- **Verificación**: las pruebas de autorización por rol devuelven 403 donde corresponde.
+- **BE**: gestión de usuarios y roles implementada; categorías con nombre único pendientes.
+- **Líder**: definir roles de negocio y matriz de permisos; revisar la política conservadora de administradores.
+- **FE**: integrar usuarios y roles y crear pantallas de categorías; mostrar acciones según el rol.
+- **Dependencias**: autenticación y contratos aprobados.
+- **Verificación**: respuestas 403 para accesos no autorizados e integración local.
 
 ### Jornada 5: catálogo de repuestos
 
-- **BE**:
-  - Crear el CRUD de repuestos (código único, nombre, categoría, unidad, stock mínimo y ubicación).
-  - Implementar búsqueda y paginación.
-  - Escribir las pruebas.
-- **FE**:
-  - Crear el listado con búsqueda y paginación.
-  - Crear el formulario de alta y edición, y el detalle.
-- **Líder**: revisar los índices y el contrato de paginación.
-- **Dependencias**: las categorías de la jornada 4.
-- **Resultado**: catálogo operativo.
-- **Verificación**:
-  - Validaciones de duplicados.
-  - Búsqueda por código y nombre.
+- **BE**: CRUD con código único, categoría, unidad, stock mínimo y ubicación; búsqueda, paginación y pruebas.
+- **FE**: listado, búsqueda, paginación, alta, edición y detalle.
+- **Líder**: revisar índices y contrato de paginación.
+- **Dependencias**: categorías.
+- **Verificación**: duplicados y búsqueda por código y nombre.
 
 ### Jornada 6: vehículos y órdenes de trabajo
 
-- **BE**:
-  - Crear el CRUD de vehículos (patente única, interno, marca y modelo).
-  - Crear las órdenes de trabajo con sus estados (abierta, en curso y cerrada).
-  - Escribir las pruebas.
-- **FE**:
-  - Crear las pantallas de vehículos y órdenes.
-  - Mostrar el detalle de orden con su estado.
-- **Líder**: definir las transiciones de estado válidas.
-- **Dependencias**: los roles de la jornada 4.
-- **Resultado**: vehículos y órdenes gestionables.
-- **Verificación**: las transiciones inválidas se rechazan con ProblemDetails.
+- **BE**: CRUD de vehículos con patente única y órdenes con estados; escribir pruebas.
+- **FE**: pantallas de vehículos y órdenes con detalle de estado.
+- **Líder**: definir transiciones válidas.
+- **Dependencias**: roles aprobados.
+- **Verificación**: transiciones inválidas rechazadas con ProblemDetails.
 
 ### Jornada 7: inventario, entradas y salidas
 
-- **Líder**: definir el modelo de movimiento y la regla de stock no negativo.
-- **BE**:
-  - Registrar entradas, y salidas asociadas a una orden de trabajo.
-  - Actualizar el stock de forma atómica con transacciones del replica set.
-  - Escribir las pruebas de concurrencia básica.
-- **FE**:
-  - Crear los formularios de entrada y salida.
-  - Mostrar el stock actual por repuesto.
-- **Dependencias**: las jornadas 5 y 6.
-- **Resultado**: los movimientos se reflejan en el stock.
-- **Verificación**:
-  - No se puede dejar stock negativo.
-  - Cada salida queda vinculada a una orden.
+- **Líder**: definir movimientos y regla de stock no negativo.
+- **BE**: entradas y salidas asociadas a órdenes; actualización atómica con transacciones y pruebas de concurrencia.
+- **FE**: formularios de movimientos y stock actual.
+- **Dependencias**: repuestos, vehículos, órdenes y replica set.
+- **Verificación**: stock no negativo y salidas vinculadas a órdenes.
 
 ### Jornada 8: ajustes, reversiones, historial y alertas
 
-- **BE**:
-  - Implementar los ajustes con motivo y la reversión de movimientos (un movimiento compensatorio, sin borrado).
-  - Implementar el historial filtrable.
-  - Implementar el endpoint de alertas de stock mínimo.
-- **FE**:
-  - Crear las pantallas de ajuste e historial.
-  - Mostrar el listado de alertas.
-- **Líder**: revisar la auditoría (usuario y fecha en cada movimiento).
-- **Dependencias**: la jornada 7.
-- **Resultado**: trazabilidad completa del stock.
-- **Verificación**: una reversión restaura el stock y queda registrada.
+- **BE**: ajustes con motivo, reversiones compensatorias, historial filtrable y alertas de stock mínimo.
+- **FE**: pantallas de ajustes e historial y listado de alertas.
+- **Líder**: revisar auditoría de usuario y fecha.
+- **Dependencias**: movimientos de la jornada 7.
+- **Verificación**: la reversión restaura el stock y queda registrada.
 
 ### Jornada 9: dashboard e integración
 
-- **BE**: crear los endpoints de indicadores reales (stock bajo, movimientos recientes y órdenes abiertas).
-- **FE**: crear el dashboard con esos indicadores, sin datos simulados.
-- **Líder**:
-  - Hacer la integración de punta a punta.
-  - Revisar el rendimiento y los índices.
-  - Cargar datos ficticios de demostración.
-- **Dependencias**: las jornadas 3 a 8.
-- **Resultado**: sistema integrado y funcionando en local.
-- **Verificación**: recorrido completo en el entorno local del líder técnico.
+- **BE**: indicadores reales de stock bajo, movimientos recientes y órdenes abiertas.
+- **FE**: dashboard sin datos simulados.
+- **Líder**: integración, revisión de rendimiento e índices y datos ficticios.
+- **Dependencias**: jornadas 3 a 8 integradas.
+- **Verificación**: recorrido completo en el equipo local del líder.
 
 ### Jornada 10: pruebas, correcciones y demostración académica
 
-- **Todos**: corregir los defectos y ampliar las pruebas.
-- **Líder**: congelar `main`, ensayar la demo y preparar el guion.
-- **BE**: revisar la cobertura de los endpoints críticos.
-- **FE**: hacer la revisión visual, la accesibilidad básica y los mensajes de error.
-- **Resultado**: versión estable desplegada.
-- **Verificación**:
-  - CI en verde.
-  - Demo ensayada en el equipo del líder técnico.
+- **Todos**: corregir defectos y ampliar pruebas.
+- **BE**: revisar cobertura de endpoints críticos; **FE**: accesibilidad y mensajes.
+- **Líder**: ensayar la demostración y preparar el guion.
+- **Dependencias**: integración completa.
+- **Verificación**: CI en verde y demostración ensayada en local.
 
 ## Tareas por integrante
 
@@ -272,6 +209,9 @@ Los integrantes se asignan cuando estén definidos. Formato: `- [ ] J<n> <tarea>
 |---|---|---|---|
 | 2026-12-02 | Líder | Proyectos base, organización TransportWorkshop, repositorios privados y CI en verde | — |
 | 2026-12-02 | Líder | Docker e infraestructura online eliminados. MongoDB local con replica set, persistencia y transacciones verificadas | — |
+| 2026-12-03 | BE | Base de autenticación; restore correcto, Release sin advertencias y 40/40 pruebas con MongoDB local, sin omisiones. Comando de administrador y flujo HTTP/Swagger verificados con datos temporales eliminados. | Revisión del líder e integración FE pendientes; sin commits ni pushes. |
+| 2026-12-04 | BE | Usuarios protegidos, setup JWT no destructivo, recuperación automática de Mongo standalone, reinicio de API y Swagger Authorize verificados. Restore correcto, Release sin advertencias y 51/51 pruebas con replica set local. | Atlas sin credenciales de prueba; contrato y roles pendientes de revisión del líder. |
+| Actual | BE | Registro, login por usuario o correo y gestión de roles; datos anteriores, reinicialización y protección de administradores probados con MongoDB local. Restore correcto, Release sin advertencias y 54/54 pruebas; API, readiness, Swagger y OpenAPI respondieron. | Aprobar contratos y política de administradores; Atlas y frontend no verificados. |
 
 ## Preparación de demostraciones
 

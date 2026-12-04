@@ -9,7 +9,10 @@ public sealed class HealthEndpointsTests
 {
     private static WebApplicationFactory<Program> CreateFactory(string connectionString) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            builder.UseSetting("Mongo:ConnectionString", connectionString));
+        {
+            TestConfiguration.ConfigureJwt(builder);
+            builder.UseSetting("Mongo:ConnectionString", connectionString);
+        });
 
     [Fact]
     public async Task Health_ReturnsOk()

@@ -22,6 +22,7 @@ public sealed class MongoDatabaseTests : IAsyncDisposable
         _connectionString = connectionString!;
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
+            TestConfiguration.ConfigureJwt(builder);
             builder.UseSetting("Mongo:ConnectionString", _connectionString);
             builder.UseSetting("Mongo:DatabaseName", DatabaseName);
         });

@@ -1,3 +1,4 @@
+using Inventory.Api.Auth;
 using Microsoft.AspNetCore.Mvc;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -6,7 +7,7 @@ namespace Inventory.Api.Controllers;
 
 [ApiController]
 [Route("api")]
-public sealed class HealthController(IMongoDatabase database) : ControllerBase
+public sealed class HealthController(IMongoDatabase database, IUserStore users) : ControllerBase
 {
     [HttpGet("health")]
     public IActionResult Health() => Ok(new { status = "ok" });
@@ -19,6 +20,7 @@ public sealed class HealthController(IMongoDatabase database) : ControllerBase
         try
         {
             hello = await database.RunCommandAsync<BsonDocument>(new BsonDocument("hello", 1), cancellationToken: cancellationToken);
+            await users.EnsureInitializedAsync(cancellationToken);
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
@@ -27,13 +29,7 @@ public sealed class HealthController(IMongoDatabase database) : ControllerBase
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
-        if (!hello.TryGetValue("setName", out var replicaSet))
-        {
-            return Problem(
-                title: "MongoDB no está configurado como replica set",
-                statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
-
-        return Ok(new { status = "ready", database = database.DatabaseNamespace.DatabaseName, replicaSet = replicaSet.AsString });
+        var replicaSet = hello.TryGetValue("setName", out var setName) ? setName.AsString : null;
+        return Ok(new { status = "ready", database = database.DatabaseNamespace.DatabaseName, replicaSet });
     }
 }
