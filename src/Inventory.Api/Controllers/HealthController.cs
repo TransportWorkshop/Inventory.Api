@@ -1,35 +1,22 @@
-using Inventory.Api.Auth;
+using Inventory.Services;
 using Microsoft.AspNetCore.Mvc;
-using MongoDB.Bson;
-using MongoDB.Driver;
 
 namespace Inventory.Api.Controllers;
 
-[ApiController]
 [Route("api")]
-public sealed class HealthController(IMongoDatabase database, IUserStore users) : ControllerBase
+public sealed class HealthController(IDatabaseStatusService databaseStatus) : ApiControllerBase
 {
     [HttpGet("health")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
     public IActionResult Health() => Ok(new { status = "ok" });
 
     [HttpGet("ready")]
-    public async Task<IActionResult> Ready(CancellationToken cancellationToken)
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> Ready(CancellationToken cancellationToken) => await databaseStatus.CheckAsync(cancellationToken) switch
     {
-        BsonDocument hello;
-
-        try
-        {
-            hello = await database.RunCommandAsync<BsonDocument>(new BsonDocument("hello", 1), cancellationToken: cancellationToken);
-            await users.EnsureInitializedAsync(cancellationToken);
-        }
-        catch (Exception exception) when (exception is MongoException or TimeoutException)
-        {
-            return Problem(
-                title: "Base de datos no disponible",
-                statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
-
-        var replicaSet = hello.TryGetValue("setName", out var setName) ? setName.AsString : null;
-        return Ok(new { status = "ready", database = database.DatabaseNamespace.DatabaseName, replicaSet });
-    }
+        DatabaseStatus.Unavailable => Problem(title: "Base de datos no disponible", statusCode: StatusCodes.Status503ServiceUnavailable),
+        DatabaseStatus.PendingMigrations => Problem(title: "La base de datos tiene migraciones pendientes", statusCode: StatusCodes.Status503ServiceUnavailable),
+        _ => Ok(new { status = "ready" })
+    };
 }

@@ -1,4 +1,4 @@
-# Plan de trabajo: actual Inventario de Repuestos
+# Plan de trabajo: Inventario de Repuestos
 
 Este archivo es la referencia diaria del equipo. El líder técnico lo actualiza al cierre de cada jornada.
 
@@ -6,13 +6,49 @@ Este archivo es la referencia diaria del equipo. El líder técnico lo actualiza
 
 Construir un sistema web para gestionar el inventario de repuestos de un taller de transporte. El sistema debe registrar el catálogo, los movimientos de stock asociados a vehículos y órdenes de trabajo, el historial y las alertas de stock mínimo. Por ahora se ejecuta solo en local, sin infraestructura online, y las demostraciones se hacen desde el equipo del líder técnico.
 
+## Adaptación a la consigna del proyecto final
+
+La consigna requiere Next.js con TypeScript y Tailwind; una API .NET por capas con EF Core, migraciones, Identity y JWT; SQL Server o PostgreSQL; y una aplicación desplegada. El líder eligió SQL Server. La versión con Vite y MongoDB fue reemplazada en las ramas `feature/sqlserver-nextjs` (API) y `feature/nextjs` (Web), todavía sin commits.
+
+- [x] Líder: elegir SQL Server.
+- [x] Backend: solución por capas (Entities, Data, Services, Api) con EF Core, Identity, JWT y migración inicial.
+- [x] Backend: autenticación, usuarios y roles, catálogo, flota, movimientos transaccionales y dashboard, con pruebas contra SQL Server.
+- [x] Frontend: Next.js App Router con registro y login por Server Actions, cookie httpOnly, rutas protegidas y pantallas de todos los módulos.
+- [x] Equipo: integración local verificada de punta a punta.
+- [ ] Líder: revisar contratos, permisos y reglas listados abajo.
+- [ ] Líder: revisar los cambios, crear commits y PR.
+- [ ] Líder: decidir y autorizar los servicios de despliegue; luego publicar.
+- [ ] Líder: registrar avances, verificar fechas de entrega y coordinar la demostración.
+
+No se migraron datos de MongoDB; la estrategia está en el README. No se crearon servicios de despliegue.
+
 ## Avance actual
 
-Registro, login, consulta del usuario actual, gestión administrativa de usuarios y roles, JWT, Swagger y preparación idempotente de MongoDB están implementados. Los contratos y la configuración están en el [README](README.md) y OpenAPI. No se ha verificado la integración con el frontend.
+Implementado y probado en local: registro, login con correo o usuario, `/api/auth/me`, gestión administrativa de usuarios y roles con protección del último administrador, categorías, repuestos, vehículos, órdenes de trabajo, entradas, salidas, ajustes, reversiones, historial, alertas de stock mínimo y dashboard. El frontend consume la API real desde el servidor de Next.js.
 
-Pendiente de revisión del líder: contratos, registro público, rol básico, política conservadora de administradores, contraseñas, duración del JWT, dependencia JwtBearer y el comportamiento de `/api/ready` con MongoDB standalone.
-- [x] BE: Bearer en Swagger, ProblemDetails en español y límite de intentos de login.
-Jonathan debe integrar el contrato documentado en README. La política actual no permite deshabilitar ninguna cuenta administradora ni quitarle ese rol. La compatibilidad con datos anteriores está documentada en README. Inventario y demás funciones de negocio siguen pendientes.
+Pendiente de revisión del líder:
+
+- Permisos: hoy solo el administrador registra movimientos y edita catálogo, vehículos y órdenes; el rol `User` solo consulta.
+- Registro público con rol `User`, contraseña mínima de 12 caracteres y JWT de 30 minutos sin renovación.
+- El registro responde 409 si el correo o el usuario ya existen, lo que revela que la cuenta existe; el login no lo revela.
+- El límite de intentos se aplica por IP; detrás del servidor de Next.js todas las solicitudes llegan desde la misma IP.
+- El frontend todavía no tiene pantallas de gestión de usuarios y roles; esa gestión se hace por API o Swagger.
+- La CI de la API usa LocalDB en `windows-2025`; no se ejecutó en GitHub.
+
+### Cambios de contrato respecto de la versión MongoDB
+
+- Identificadores `int` en entidades de negocio y `Guid` en usuarios y roles (antes, cadenas de ObjectId).
+- Login: `{ identifier, password }`, con correo o nombre de usuario.
+- Movimientos: `GET /api/movements` y `POST /api/movements/{id}/reversal`; el alta sigue en `POST /api/parts/{id}/movements`.
+- Paginación: `total` es `int`.
+- Enumerados como texto (`Entry`, `Exit`, `Adjustment`, `Reversal`; `Open`, `InProgress`, `Closed`); no se aceptan números.
+- Nuevo `DELETE /api/parts/{id}`, solo sin movimientos.
+- Se quitó `admin-check`.
+- `/api/ready` comprueba conexión y migraciones pendientes.
+
+## Mejora posterior: revisión de PDF con IA
+
+Idea, sin implementar ni presupuestar: un usuario autorizado sube un PDF (por ejemplo, un remito de compra), el sistema propone los datos extraídos (repuestos y cantidades), el usuario los revisa y corrige, y solo al confirmar se registran las entradas con las mismas reglas de stock. Antes de escribir código hay que definir alcance, proveedor, costos y tratamiento de datos, y obtener autorización para servicios externos.
 
 ## Alcance
 
@@ -36,18 +72,17 @@ El entorno es académico y usa solo datos ficticios.
 
 | Pieza | Tecnología | Repositorio | Ejecución local |
 |---|---|---|---|
-| API | .NET 10, C# 14, ASP.NET Core Controllers, MongoDB.Driver, xUnit v3 | Inventory.Api | `dotnet run`, en http://localhost:5080 |
-| Web | React 19, TypeScript estricto, Vite, ESLint | Inventory.Web | `npm run dev`, en http://localhost:5173 |
-| Datos | MongoDB local, replica set `rs0` de un nodo, base `TransportWorkshop` por defecto | — | Servicio local de Windows |
+| API | .NET 10, C# 14, ASP.NET Core Controllers, EF Core 10, Identity, JWT, xUnit v3 | Inventory.Api | `dotnet run --project src/Inventory.Api`, en http://localhost:5080 |
+| Web | Next.js 16 (App Router), React 19, TypeScript estricto, Tailwind CSS 4, ESLint | Inventory.Web | `npm run dev`, en http://localhost:3000 |
+| Datos | SQL Server LocalDB, base `TransportWorkshopInventory` | — | Instancia `MSSQLLocalDB` |
 | CI | GitHub Actions | ambos | GitHub Free |
 
-- La API es un único proyecto de aplicación, organizado por carpetas de funcionalidad cuando hagan falta.
-- Los errores se devuelven con ProblemDetails.
-- Los contratos se publican en OpenAPI (`/openapi/v1.json`) y se prueban en Swagger UI (`/swagger`).
-- El frontend accede a la API solo a través de `src/api/client.ts`.
-- El frontend llega a la API a través del proxy de Vite.
-- La configuración de MongoDB está en `appsettings.Development.json` y se puede reemplazar con variables de entorno o user-secrets. Los secretos nunca van en Git.
-- Docker no es requisito local. Replica set es obligatorio para las transacciones futuras y su prueba; Atlas sigue siendo una opción de configuración, no la infraestructura acordada para la demostración.
+- La API es una solución por capas: Entities, Data, Services y Api. Los controladores usan servicios con interfaz; nunca el `DbContext`.
+- Los errores se devuelven con ProblemDetails en español.
+- Los contratos se publican en OpenAPI (`/openapi/v1.json`) y se prueban en Swagger UI (`/swagger`) con el botón Authorize.
+- El navegador no llama a la API: los Server Components y Server Actions de Next.js lo hacen con el token guardado en una cookie httpOnly.
+- Las migraciones se aplican de forma explícita con `dotnet ef`. Los secretos van en user-secrets o variables de entorno, nunca en Git.
+- Docker no es requisito local.
 - Las reglas de código están en `AGENTS.md` de cada repositorio. Son de cumplimiento obligatorio.
 
 ## Responsabilidades
@@ -61,12 +96,12 @@ El entorno es académico y usa solo datos ficticios.
 - Actualiza este archivo.
 
 **Equipo backend**
-- Implementa los endpoints, modelos, validaciones e índices de MongoDB.
+- Implementa los endpoints, entidades, validaciones, índices y migraciones de EF Core.
 - Escribe pruebas xUnit por endpoint.
 - Mantiene actualizado el contrato OpenAPI.
 
 **Equipo frontend**
-- Implementa las pantallas, la navegación, los formularios y la validación en cliente.
+- Implementa las pantallas, la navegación, los formularios, las Server Actions y la validación.
 - Consume la API según el contrato acordado.
 - Mantiene los textos de interfaz en español y la accesibilidad básica.
 
@@ -101,12 +136,12 @@ No se usan ramas permanentes aparte de `main`.
 
 ## Entorno local de cada integrante
 
-1. Clonar los repositorios en carpetas separadas y contar con MongoDB local instalado.
-2. En la raíz de Inventory.Api, ejecutar `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-development.ps1`; configurar MongoDB local según README.
-3. Crear el administrador explícitamente según README; abrir `Inventory.Api.slnx` y ejecutar el perfil `http` en Visual Studio o `dotnet run --project .\src\Inventory.Api`.
-4. Comprobar `http://localhost:5080/api/ready` y Swagger. En Inventory.Web, ejecutar `npm install` y `npm run dev` cuando la integración esté preparada.
+1. Clonar los repositorios en carpetas separadas. Instalar el SDK de .NET 10, SQL Server LocalDB, `dotnet-ef` 10 y Node.js 24.
+2. En Inventory.Api: ejecutar `scripts/setup-development.ps1`, aplicar las migraciones y crear el primer administrador según el README.
+3. Ejecutar la API y comprobar `http://localhost:5080/api/ready` y Swagger.
+4. En Inventory.Web: copiar `.env.example` a `.env.local`, ejecutar `npm install` y `npm run dev`, y abrir `http://localhost:3000`.
 
-El despliegue online queda pospuesto hasta que el líder técnico lo decida.
+El despliegue online queda preparado pero pospuesto hasta que el líder técnico lo decida y autorice.
 
 ## Planificación por jornadas
 
@@ -115,16 +150,16 @@ Secuencia flexible, no fechas límite. BE y FE implementan API y pantallas respe
 ### Jornada 1: proyectos base, Git y entorno local
 
 - **Líder**: invitar al equipo y asignar integrantes a BE y FE.
-- **BE**: preparar MongoDB y API, ejecutar pruebas con `INVENTORY_TEST_MONGO` y abrir PR de onboarding.
+- **BE**: preparar LocalDB y API, ejecutar las pruebas y abrir PR de onboarding.
 - **FE**: ejecutar el frontend contra la API local y abrir PR de onboarding.
-- **Dependencias**: acceso a los repositorios y MongoDB local.
-- **Verificación**: CI en verde, `/api/ready` 200 e indicador del frontend en verde.
+- **Dependencias**: acceso a los repositorios y SQL Server LocalDB.
+- **Verificación**: CI en verde, `/api/ready` 200 y login desde el frontend.
 
 ### Jornada 2: modelo de datos, contratos y navegación
 
-- **Líder**: definir colecciones, campos, índices y contratos de las jornadas 3 a 8.
-- **BE**: revisar el modelo y los índices; están implementados usuarios BSON camelCase, quedan pendientes los demás modelos y enums.
-- **FE**: definir layout y paleta, e incorporar React Router sin pantallas simuladas.
+- **Líder**: definir tablas, campos, índices y contratos de las jornadas 3 a 8.
+- **BE**: modelos e índices de las funcionalidades implementadas; revisión del líder pendiente.
+- **FE**: definir layout y paleta, y las rutas del App Router sin pantallas simuladas.
 - **Dependencias**: aprobación del líder.
 - **Verificación**: OpenAPI y navegación funcional en local.
 
@@ -132,13 +167,13 @@ Secuencia flexible, no fechas límite. BE y FE implementan API y pantallas respe
 
 - **BE**: registro, login, JWT, administrador inicial y pruebas implementados.
 - **Líder**: revisar contratos, contraseñas, duración del JWT, CORS y seguridad.
-- **FE**: integrar login, token, rutas protegidas, cierre local y respuesta 401.
+- **FE**: integrar login, cookie httpOnly, rutas protegidas, cierre de sesión y respuesta 401.
 - **Dependencias**: configuración secreta, administrador inicial y contrato aprobado.
 - **Verificación**: pruebas de login válido e inválido, 401 sin token, secretos fuera de Git y flujo integrado local.
 
 ### Jornada 4: usuarios, roles, permisos y categorías
 
-- **BE**: gestión de usuarios y roles implementada; categorías con nombre único pendientes.
+- **BE**: gestión de usuarios, roles y categorías con nombre único implementada; pruebas e integración del frontend pendientes de revisión conjunta.
 - **Líder**: definir roles de negocio y matriz de permisos; revisar la política conservadora de administradores.
 - **FE**: integrar usuarios y roles y crear pantallas de categorías; mostrar acciones según el rol.
 - **Dependencias**: autenticación y contratos aprobados.
@@ -146,7 +181,7 @@ Secuencia flexible, no fechas límite. BE y FE implementan API y pantallas respe
 
 ### Jornada 5: catálogo de repuestos
 
-- **BE**: CRUD con código único, categoría, unidad, stock mínimo y ubicación; búsqueda, paginación y pruebas.
+- **BE**: alta, consulta, edición y filtros de repuestos con código único, categoría, unidad, stock mínimo y ubicación; pruebas con SQL Server real.
 - **FE**: listado, búsqueda, paginación, alta, edición y detalle.
 - **Líder**: revisar índices y contrato de paginación.
 - **Dependencias**: categorías.
@@ -154,31 +189,31 @@ Secuencia flexible, no fechas límite. BE y FE implementan API y pantallas respe
 
 ### Jornada 6: vehículos y órdenes de trabajo
 
-- **BE**: CRUD de vehículos con patente única y órdenes con estados; escribir pruebas.
+- **BE**: alta, consulta y edición de vehículos y órdenes; transiciones y pruebas implementadas.
 - **FE**: pantallas de vehículos y órdenes con detalle de estado.
-- **Líder**: definir transiciones válidas.
+- **Líder**: revisar transiciones y reglas provisionales para vehículos deshabilitados y órdenes cerradas.
 - **Dependencias**: roles aprobados.
 - **Verificación**: transiciones inválidas rechazadas con ProblemDetails.
 
 ### Jornada 7: inventario, entradas y salidas
 
 - **Líder**: definir movimientos y regla de stock no negativo.
-- **BE**: entradas y salidas asociadas a órdenes; actualización atómica con transacciones y pruebas de concurrencia.
+- **BE**: entradas y salidas, estas últimas vinculadas a órdenes; transacciones y pruebas de concurrencia implementadas.
 - **FE**: formularios de movimientos y stock actual.
-- **Dependencias**: repuestos, vehículos, órdenes y replica set.
+- **Dependencias**: repuestos, vehículos y órdenes.
 - **Verificación**: stock no negativo y salidas vinculadas a órdenes.
 
 ### Jornada 8: ajustes, reversiones, historial y alertas
 
-- **BE**: ajustes con motivo, reversiones compensatorias, historial filtrable y alertas de stock mínimo.
+- **BE**: ajustes con motivo, reversiones compensatorias, historial filtrable y alertas de stock mínimo implementados con pruebas.
 - **FE**: pantallas de ajustes e historial y listado de alertas.
-- **Líder**: revisar auditoría de usuario y fecha.
+- **Líder**: revisar auditoría de usuario y fecha y reversión de salidas de órdenes cerradas.
 - **Dependencias**: movimientos de la jornada 7.
 - **Verificación**: la reversión restaura el stock y queda registrada.
 
 ### Jornada 9: dashboard e integración
 
-- **BE**: indicadores reales de stock bajo, movimientos recientes y órdenes abiertas.
+- **BE**: indicadores reales de stock bajo, movimientos recientes y órdenes abiertas o en curso implementados.
 - **FE**: dashboard sin datos simulados.
 - **Líder**: integración, revisión de rendimiento e índices y datos ficticios.
 - **Dependencias**: jornadas 3 a 8 integradas.
@@ -198,7 +233,7 @@ Los integrantes se asignan cuando estén definidos. Formato: `- [ ] J<n> <tarea>
 
 **Jornada 1**
 - [x] J1 Crear organización, repositorios y CI — Líder
-- [x] J1 Configurar MongoDB local con replica set y verificar transacciones — Líder
+- [x] J1 Configurar el motor de base local (MongoDB, luego reemplazado por SQL Server LocalDB) — Líder
 - [ ] J1 Invitar al equipo a la organización con rol Member — Líder
 - [ ] J1 Onboarding backend — BE — feature/onboarding-be
 - [ ] J1 Onboarding frontend — FE — feature/onboarding-fe
@@ -211,14 +246,15 @@ Los integrantes se asignan cuando estén definidos. Formato: `- [ ] J<n> <tarea>
 | 2026-12-02 | Líder | Docker e infraestructura online eliminados. MongoDB local con replica set, persistencia y transacciones verificadas | — |
 | 2026-12-03 | BE | Base de autenticación; restore correcto, Release sin advertencias y 40/40 pruebas con MongoDB local, sin omisiones. Comando de administrador y flujo HTTP/Swagger verificados con datos temporales eliminados. | Revisión del líder e integración FE pendientes; sin commits ni pushes. |
 | 2026-12-04 | BE | Usuarios protegidos, setup JWT no destructivo, recuperación automática de Mongo standalone, reinicio de API y Swagger Authorize verificados. Restore correcto, Release sin advertencias y 51/51 pruebas con replica set local. | Atlas sin credenciales de prueba; contrato y roles pendientes de revisión del líder. |
-| Actual | BE | Registro, login por usuario o correo y gestión de roles; datos anteriores, reinicialización y protección de administradores probados con MongoDB local. Restore correcto, Release sin advertencias y 54/54 pruebas; API, readiness, Swagger y OpenAPI respondieron. | Aprobar contratos y política de administradores; Atlas y frontend no verificados. |
+| 2026-12-04 | BE | Categorías, repuestos, vehículos, órdenes, inventario transaccional y dashboard implementados sobre MongoDB. | Reemplazado el mismo día por la versión SQL Server. |
+| 2026-12-04 | Líder | Migración a SQL Server (EF Core, Identity, JWT) y a Next.js. Release sin advertencias y 45/45 pruebas contra LocalDB; typecheck, lint y build del frontend correctos; recorrido completo verificado en navegador. MongoDB intacto; datos no migrados. | Revisión de contratos y permisos, commits, PR y despliegue pendientes. CI no ejecutada en GitHub. |
 
 ## Preparación de demostraciones
 
 Antes de cada demo:
 
 - Actualizar `main` en ambos repositorios y confirmar que la CI está en verde.
-- Levantar MongoDB, la API y el frontend, y comprobar el indicador en verde.
+- Levantar LocalDB, la API y el frontend, y comprobar `/api/ready` y el login.
 - Usar solo datos ficticios.
 
 Guion breve:

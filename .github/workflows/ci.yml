@@ -13,14 +13,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  MONGODB_VERSION: 9.0.8
-  MONGOSH_VERSION: 2.14.1
-
 jobs:
   build-test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    runs-on: windows-2025
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -29,27 +25,16 @@ jobs:
           global-json-file: global.json
 
       - name: Reject code comments
+        shell: bash
         run: |
-          if grep -rnE '(^|\s)//|/\*' --include='*.cs' src tests; then
+          if grep -rnE '(^|\s)//|/\*' --include='*.cs' --exclude-dir=Migrations src tests; then
             echo "Comments are not allowed in code"
             exit 1
           fi
 
-      - name: Start MongoDB replica set
-        run: |
-          mkdir -p "$RUNNER_TEMP/mongodb/data"
-          curl -fsSL "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2404-$MONGODB_VERSION.tgz" | tar -xz -C "$RUNNER_TEMP/mongodb" --strip-components=1
-          curl -fsSL "https://downloads.mongodb.com/compass/mongosh-$MONGOSH_VERSION-linux-x64.tgz" | tar -xz -C "$RUNNER_TEMP/mongodb" --strip-components=1
-          "$RUNNER_TEMP/mongodb/bin/mongod" --replSet rs0 --dbpath "$RUNNER_TEMP/mongodb/data" --bind_ip 127.0.0.1 --fork --logpath "$RUNNER_TEMP/mongodb/mongod.log"
-          "$RUNNER_TEMP/mongodb/bin/mongosh" --quiet --eval "rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] })"
-          for i in $(seq 1 30); do
-            "$RUNNER_TEMP/mongodb/bin/mongosh" --quiet --eval "quit(db.hello().isWritablePrimary ? 0 : 1)" && exit 0
-            sleep 1
-          done
-          exit 1
+      - name: Start SQL Server LocalDB
+        run: sqllocaldb start MSSQLLocalDB
 
       - run: dotnet restore
       - run: dotnet build --no-restore -c Release -warnaserror
       - run: dotnet test --no-build -c Release
-        env:
-          INVENTORY_TEST_MONGO: mongodb://localhost:27017/?replicaSet=rs0

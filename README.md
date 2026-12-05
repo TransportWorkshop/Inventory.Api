@@ -1,288 +1,228 @@
 # Inventory.Api
 
-API académica de inventario de repuestos para un taller de transporte, con datos ficticios. Implementa registro, autenticación y gestión inicial de usuarios y roles; no incluye pantallas ni funcionalidades de inventario.
+API de gestión de inventario de repuestos para un taller de transporte. Es un proyecto académico con datos ficticios.
 
-Coordinación: [PLAN_TRABAJO.md](PLAN_TRABAJO.md). Reglas: [AGENTS.md](AGENTS.md).
+El frontend está en el repositorio independiente **Inventory.Web**. La coordinación del equipo está en [PLAN_TRABAJO.md](PLAN_TRABAJO.md) y las reglas de código en [AGENTS.md](AGENTS.md).
 
-## Inicio en Windows y Visual Studio
+## Arquitectura
 
-Requisitos: .NET SDK 10 indicado en `global.json` y MongoDB local instalado. Para Visual Studio, instale la carga ASP.NET. No se necesita Docker ni crear colecciones o índices manualmente.
+| Proyecto | Responsabilidad |
+|---|---|
+| `src/Inventory.Entities` | Entidades (`Part`, `Category`, `Vehicle`, `WorkOrder`, `StockMovement`, `AppUser`, `AppRole`) y contratos DTO con validaciones en español. |
+| `src/Inventory.Data` | `InventoryDbContext` (EF Core + Identity), índices, restricciones, colaciones y migraciones. |
+| `src/Inventory.Services` | Reglas de negocio detrás de interfaces (`IPartService`, `IStockService`, etc.), registradas en `AddInventoryServices`. |
+| `src/Inventory.Api` | Controladores, JWT, Swagger, CORS, límites de intentos y ProblemDetails. |
+| `tests/Inventory.Api.Tests` | Pruebas de integración con `WebApplicationFactory` contra SQL Server real. |
 
-Desde PowerShell, en la raíz del repositorio:
+Dependencias: Api → Services → Data → Entities. Los controladores no acceden al `DbContext`. El `DbContext` de EF Core cumple el papel de repositorio y unidad de trabajo; no se agregó una capa de repositorios genéricos encima.
+
+Reglas de datos aplicadas en la base:
+
+- Código de repuesto, nombre de categoría y patente únicos, sin distinguir mayúsculas.
+- Correo y nombre de usuario únicos.
+- `Stock >= 0`, `MinimumStock >= 0` y `Quantity <> 0` como restricciones `CHECK`.
+- Índice único filtrado sobre `ReversesId`: un movimiento solo puede revertirse una vez.
+- Claves foráneas sin borrado en cascada sobre datos con historial.
+
+## Requisitos
+
+- SDK de .NET 10 (ver `global.json`).
+- SQL Server LocalDB (se instala con Visual Studio, carga de trabajo "Desarrollo de ASP.NET y web") u otra instancia de SQL Server 2019 o superior.
+- Herramienta de EF Core: `dotnet tool install --global dotnet-ef --version 10.0.0`.
+- Docker no es necesario.
+
+## Puesta en marcha local
+
+Todos los comandos se ejecutan desde la raíz del repositorio.
+
+1. Comprobar LocalDB:
+
+   ```powershell
+   sqllocaldb info MSSQLLocalDB
+   sqllocaldb start MSSQLLocalDB
+   ```
+
+2. Crear la clave de firma JWT en user-secrets. El script no muestra la clave y no reemplaza una existente:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-development.ps1
+   ```
+
+3. Aplicar las migraciones. Crea la base `TransportWorkshopInventory` si no existe; no borra datos:
+
+   ```powershell
+   dotnet ef database update --project src/Inventory.Data --startup-project src/Inventory.Api
+   ```
+
+4. Crear el primer administrador (ver la sección siguiente).
+
+5. Ejecutar la API:
+
+   ```powershell
+   dotnet run --project src/Inventory.Api --launch-profile http
+   ```
+
+   Queda en `http://localhost:5080`. Swagger UI en `/swagger` y OpenAPI en `/openapi/v1.json`.
+
+La cadena de conexión de desarrollo está en `appsettings.Development.json` y usa autenticación integrada de Windows, sin usuario ni contraseña. Para otra instancia, sobrescribirla con user-secrets:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-development.ps1
-dotnet restore
+dotnet user-secrets set "ConnectionStrings:Inventory" "<cadena de conexión>" --project src/Inventory.Api
 ```
-
-El script guarda una clave JWT aleatoria en user-secrets solo si no existe; no la imprime ni reemplaza. Si es inválida, corríjala manualmente. User-secrets se carga en Development y no está cifrado: proteja su cuenta de Windows y no comparta secretos.
-
-### MongoDB local
-
-Inicie el servicio local ya instalado. Compruebe su estado sin modificarlo:
-
-```powershell
-Get-Service MongoDB
-mongosh "mongodb://localhost:27017" --eval "db.runCommand({ ping: 1 })"
-```
-
-Si el servicio está detenido, inícielo desde Servicios de Windows o solicite ayuda al administrador. Development apunta a `mongodb://localhost:27017/?replicaSet=rs0`: el servidor debe tener configurado e iniciado `rs0`. Puede comprobarlo con `mongosh "mongodb://localhost:27017" --eval "db.hello()"`; busque `setName: 'rs0'` e `isWritablePrimary: true`. Si su instalación es standalone, seleccione explícitamente la conexión local sin replica set:
-
-```powershell
-dotnet user-secrets set "Mongo:ConnectionString" "mongodb://localhost:27017" --project .\src\Inventory.Api
-```
-
-Autenticación y usuarios funcionan en standalone, pero las futuras transacciones de inventario y su prueba requieren replica set. Para preparar `rs0` en otro equipo, siga la [documentación oficial de MongoDB](https://www.mongodb.com/docs/manual/tutorial/deploy-replica-set/) con el responsable del equipo; no cambie un servicio o datos existentes sin revisarlos. El script anterior `scripts\setup-mongodb.ps1` instala paquetes, eleva permisos y modifica el servicio sin comprobar todos los errores: no lo ejecute como procedimiento de arranque. Se conserva para revisión del líder.
-
-### Conexión alternativa
-
-Atlas sigue siendo compatible, pero no es requisito ni entorno de demostración. Si se usa, configure permisos y acceso de red y guarde la URI sin escribir credenciales en el historial:
-
-```powershell
-$secureUri = Read-Host "URI de MongoDB Atlas" -AsSecureString
-$uri = [System.Net.NetworkCredential]::new('', $secureUri).Password
-try {
-    @{ 'Mongo:ConnectionString' = $uri } | ConvertTo-Json -Compress | dotnet user-secrets set --project .\src\Inventory.Api
-} finally {
-    Remove-Variable secureUri, uri
-}
-```
-
-User-secrets prevalece sobre `appsettings.Development.json`; para volver al valor local ejecute `dotnet user-secrets remove "Mongo:ConnectionString" --project .\src\Inventory.Api`. Atlas no se ha verificado en este entorno.
-
-### Abrir la API
-
-En Visual Studio abra `Inventory.Api.slnx`, establezca `Inventory.Api` como proyecto de inicio y seleccione el perfil `http`; ejecútelo con F5. Alternativamente:
-
-```powershell
-dotnet run --project .\src\Inventory.Api
-```
-
-El perfil inicia Development en `http://localhost:5080`; abra `http://localhost:5080/swagger`. Si el puerto está ocupado, detenga su proceso anterior o cambie el puerto del perfil.
 
 ## Configuración
 
-| Variable de entorno | Uso |
-|---|---|
-| `Jwt__Key` | Obligatoria. Clave secreta aleatoria de al menos 32 bytes UTF-8; el ejemplo genera 48 bytes aleatorios codificados en Base64. Se usa el texto completo como clave HS256. |
-| `Jwt__Issuer` | Emisor validado. Predeterminado: `Inventory.Api`. |
-| `Jwt__Audience` | Audiencia validada. Predeterminada: `Inventory.Web`. |
-| `Jwt__DurationMinutes` | Entre 1 y 120. Predeterminado: **30 minutos**. |
-| `Mongo__ConnectionString` | Obligatoria fuera de Development. En Development se usa la conexión local `rs0`, salvo que user-secrets la reemplace. Atlas y standalone son compatibles. |
-| `Mongo__DatabaseName` | Predeterminada: `TransportWorkshop`. |
-| `Cors__AllowedOrigins__0` | Origen exacto del frontend. En Development: `http://localhost:5173`. Agregar índices para otros orígenes. |
-| `ASPNETCORE_ENVIRONMENT` | `Development` carga configuración local y user-secrets; no usarlo como entorno público. |
+| Clave | Dónde | Descripción |
+|---|---|---|
+| `ConnectionStrings:Inventory` | Development: `appsettings.Development.json`; despliegue: variable `ConnectionStrings__Inventory` | Obligatoria. La API no arranca sin ella. |
+| `Jwt:Key` | user-secrets o variable `Jwt__Key` | Obligatoria, al menos 32 bytes. Nunca en Git. |
+| `Jwt:Issuer`, `Jwt:Audience` | `appsettings.json` | `Inventory.Api` e `Inventory.Web`. Se validan en cada solicitud. |
+| `Jwt:DurationMinutes` | `appsettings.json` | Vigencia del token, 30 minutos. |
+| `Cors:AllowedOrigins` | `appsettings.*.json` o `Cors__AllowedOrigins__0` | Orígenes del navegador permitidos. En desarrollo, `http://localhost:3000`. |
+| `RateLimiting:AuthenticationPermitLimit` | `appsettings.json` | Intentos por minuto y por IP en registro y login. 10 por defecto. |
+| `BootstrapAdmin:*` | user-secrets o variables de entorno | Solo para `--initialize-admin`. |
 
-Se valida la configuración al iniciar. Si MongoDB está caído, health sigue respondiendo, readiness devuelve 503 y la preparación reintenta cada 10 segundos. No se informa una base creada si el servidor no responde.
+## Migraciones
 
-| Endpoint | Uso |
-|---|---|
-| `GET /api/health` | Público. Proceso vivo; no consulta MongoDB. |
-| `GET /api/ready` | Público. Verifica conexión y preparación de colecciones, índices y roles básicos; 503 con ProblemDetails si falla. `replicaSet` es `null` en standalone. |
-| `GET /swagger` | Swagger UI. En **Authorize**, pegar solo el JWT, sin el prefijo `Bearer`. |
-| `GET /openapi/v1.json` | Contrato OpenAPI con esquema Bearer JWT y operaciones protegidas. |
+- Las migraciones están en `src/Inventory.Data/Migrations`. La inicial es `InitialCreate`: tablas de Identity, catálogo, flota, movimientos, índices, restricciones y los roles `Administrator` y `User`.
+- La API no aplica migraciones al iniciar. `/api/ready` responde 503 si hay migraciones pendientes.
+- Crear una migración nueva:
 
-## Crear el administrador inicial
+  ```powershell
+  dotnet ef migrations add <NombreEnIngles> --project src/Inventory.Data --startup-project src/Inventory.Api
+  ```
 
-No existe un endpoint público para crear administradores ni se crean usuarios automáticamente al iniciar HTTP. Un administrador existente puede crear otros mediante la gestión de usuarios. Para crear el primero, ejecute explícitamente el comando en un equipo autorizado, con MongoDB configurado. No pase contraseñas como argumentos ni las escriba literalmente en el historial:
+  Luego quitar de los archivos generados los comentarios XML `/// <inheritdoc />`, conservando `// <auto-generated />`.
+- Para despliegue, generar un script idempotente, revisarlo y aplicarlo con una cuenta que tenga permisos de esquema:
+
+  ```powershell
+  dotnet ef migrations script --idempotent --project src/Inventory.Data --startup-project src/Inventory.Api --output artifacts/migrate.sql
+  ```
+
+- Nunca borrar ni recrear una base existente para resolver errores de migración.
+
+## Primer administrador
+
+El registro público siempre asigna el rol `User`. El primer administrador se crea con un comando explícito e idempotente:
 
 ```powershell
-$env:ASPNETCORE_ENVIRONMENT = 'Development'
-$env:BootstrapAdmin__Email = Read-Host "Correo del administrador"
-$env:BootstrapAdmin__DisplayName = Read-Host "Nombre visible"
-$env:BootstrapAdmin__UserName = Read-Host "Nombre de usuario"
-$securePassword = Read-Host "Contraseña nueva (12 a 256 caracteres)" -AsSecureString
-$env:BootstrapAdmin__Password = [System.Net.NetworkCredential]::new('', $securePassword).Password
-try {
-    dotnet run --project src\Inventory.Api --no-launch-profile -- --initialize-admin
-} finally {
-    Remove-Item Env:BootstrapAdmin__Email, Env:BootstrapAdmin__DisplayName, Env:BootstrapAdmin__UserName, Env:BootstrapAdmin__Password
-    Remove-Variable securePassword
-}
+dotnet user-secrets set "BootstrapAdmin:Email" "admin@taller.test" --project src/Inventory.Api
+dotnet user-secrets set "BootstrapAdmin:UserName" "admin" --project src/Inventory.Api
+dotnet user-secrets set "BootstrapAdmin:DisplayName" "Administración del taller" --project src/Inventory.Api
+dotnet user-secrets set "BootstrapAdmin:Password" "<contraseña de al menos 12 caracteres>" --project src/Inventory.Api
+dotnet run --project src/Inventory.Api -- --initialize-admin
 ```
 
-El comando selecciona Development y crea un usuario habilitado con rol `Administrator` sin iniciar HTTP. Si el correo ya existe, termina con código 0 sin modificarlo ni convertirlo en administrador: compruebe que esa cuenta esté habilitada y tenga el rol. Si otro usuario tiene el nombre solicitado, la configuración es inválida o falla MongoDB, termina con error. Las variables temporales se eliminan al terminar.
+- Si ya existe algún administrador, no modifica ningún usuario e informa "Ya existe un administrador".
+- Si el correo o el usuario ya pertenecen a otra cuenta, no la modifica y termina con error.
+- Después de crearlo conviene borrar la contraseña de user-secrets: `dotnet user-secrets remove "BootstrapAdmin:Password" --project src/Inventory.Api`.
+- En despliegue se ejecuta una vez con variables `BootstrapAdmin__*` y luego se eliminan.
 
-Correo y nombre de usuario se normalizan con `ToUpperInvariant`. La inicialización crea idempotentemente las colecciones `users` y `roles`, índices únicos de correo, nombre de usuario y nombre de rol normalizados, y los roles `Administrator` y `User`. El índice de nombre de usuario es parcial para conservar cuentas antiguas sin ese campo. Nunca se reemplazan usuarios ni roles existentes. Duplicados previos, permisos insuficientes o un nombre incompatible de un rol básico impiden la preparación: `/api/ready` devuelve 503. Resuelva el conflicto con el responsable de datos sin borrar registros.
+El sistema no permite quedarse sin administradores: un administrador no puede quitarse el rol ni deshabilitarse a sí mismo, y no se puede deshabilitar ni quitar el rol al último administrador habilitado. La comprobación usa un bloqueo de aplicación de SQL Server para evitar carreras.
 
-Las contraseñas solo se persisten como hash salado PBKDF2 mediante `PasswordHasher<User>` de ASP.NET Core Identity. No se registran contraseñas ni tokens. El hash se actualiza al autenticar si Identity lo requiere. No hay recuperación de contraseña ni refresh tokens.
+## Autenticación
 
-### Datos anteriores y relación con roles
+- `POST /api/auth/register` con `{ displayName, userName, email, password }`. Contraseña de 12 a 256 caracteres. Responde 201 con `UserResponse`. El rol lo asigna el servidor.
+- `POST /api/auth/login` con `{ identifier, password }`, donde `identifier` es correo o nombre de usuario. Responde `{ accessToken, tokenType: "Bearer", expiresAt, user }`.
+- `GET /api/auth/me` con `Authorization: Bearer <token>` devuelve el usuario actual con sus roles.
+- Credenciales incorrectas, cuenta inexistente o deshabilitada: siempre 401 "Credenciales incorrectas". Tras 5 intentos fallidos la cuenta se bloquea 5 minutos.
+- El token se firma con HS256 y se validan firma, emisor, audiencia y vencimiento. En cada solicitud la API comprueba en la base que el usuario siga habilitado y que su sello de seguridad no haya cambiado; los roles se leen de la base, no del token.
+- Vencimiento y cierre de sesión: el token dura 30 minutos y no se renueva. El cierre de sesión borra el token en el cliente (la cookie del frontend). No existe revocación individual de tokens: un token copiado sigue siendo válido hasta vencer, salvo que el usuario cambie de contraseña o sea deshabilitado, porque eso invalida todos sus tokens.
+- Swagger UI tiene el botón **Authorize** para pegar el token.
 
-Cada documento de `roles` contiene nombre único inmutable y descripción; `users.roles` contiene solo nombres que lo referencian, no copias de la definición. Los nombres se resuelven sin distinguir mayúsculas al asignarlos. No hay eliminación ni deshabilitación de roles. Usuarios anteriores sin `userName` siguen pudiendo iniciar sesión por correo y muestran `userName: null`; un administrador puede asignarles uno al actualizar sus datos. Los campos adicionales existentes se conservan. Los nombres de roles anteriores que no tengan documento correspondiente se conservan en MongoDB y en la gestión administrativa, pero no conceden autorización ni aparecen en `/api/auth/me`: un administrador debe crear el rol con el mismo nombre exacto o reasignar roles válidos. Revise previamente duplicados, roles desconocidos y copias de seguridad con el responsable; no se migran ni borran datos automáticamente.
+## Permisos
 
-## Contrato de autenticación para frontend
+| Recurso | Usuario autenticado (`User`) | Administrador |
+|---|---|---|
+| Dashboard, consulta de repuestos, categorías, vehículos, órdenes y movimientos | Sí | Sí |
+| Alta y edición de catálogo, vehículos y órdenes; movimientos y reversiones | No (403) | Sí |
+| Usuarios y roles | No (403) | Sí |
 
-### Registro
+Sin token o con token inválido: 401.
 
-`POST /api/auth/register` es público y recibe `displayName`, `userName`, `email` y `password`:
+## Endpoints
 
-```json
-{
-  "displayName": "Persona de ejemplo",
-  "userName": "persona.ejemplo",
-  "email": "persona@example.test",
-  "password": "Ejemplo-ficticio-no-utilizar"
-}
-```
+Los listados aceptan `page` (desde 1) y `pageSize` (1 a 100, 20 por defecto) y devuelven `{ items, page, pageSize, total }`.
 
-Devuelve **201** con el objeto de usuario del login, con rol `User`, sin token ni contraseña; después se debe iniciar sesión. No se aceptan propiedades adicionales como `roles`. El correo y el nombre de usuario son únicos sin distinguir mayúsculas; un duplicado devuelve **409**. El nombre de usuario tiene 3–50 caracteres ASCII (`A-Z`, `a-z`, números, punto, guion o guion bajo); nombre visible hasta 100, correo hasta 254 y contraseña de 12–256 caracteres.
-
-### Login
-
-`POST /api/auth/login`, público, `Content-Type: application/json`.
-
-Campos obligatorios: `identifier` (correo o nombre de usuario, hasta 254 caracteres) y `password` (hasta 256 caracteres, sin recortarla ni cambiar mayúsculas). Por compatibilidad se admite `email` en lugar de `identifier`, pero no ambos. El identificador no distingue mayúsculas/minúsculas. Ejemplo exclusivamente ficticio, que no crea un usuario:
-
-```json
-{
-  "identifier": "admin@example.test",
-  "password": "Ejemplo-ficticio-no-utilizar"
-}
-```
-
-Respuesta **200**:
-
-```json
-{
-  "accessToken": "<JWT firmado>",
-  "tokenType": "Bearer",
-  "expiresAt": "2026-12-03T23:30:00+00:00",
-  "user": {
-    "id": "507f1f77bcf86cd799439011",
-    "email": "admin@example.test",
-    "displayName": "Administrador académico",
-    "roles": ["Administrator"],
-    "userName": "admin"
-  }
-}
-```
-
-`expiresAt` es un instante UTC ISO 8601 con la misma precisión de segundos que `exp` del JWT. El identificador es un string ObjectId, no un número. No se devuelven hashes ni estado interno de la cuenta.
-
-### Solicitudes protegidas
-
-Enviar el encabezado en cada solicitud:
-
-```http
-Authorization: Bearer <token>
-```
-
-- `GET /api/auth/me`: **200**, devuelve exactamente el objeto `user` del ejemplo, con datos y roles actuales de MongoDB.
-- `GET /api/auth/admin-check`: **204** sin cuerpo para `Administrator`; **403** con ProblemDetails para usuarios autenticados sin ese rol. Sirve únicamente para comprobar autorización.
-- Sin token, con token inválido/expirado, o con usuario eliminado/deshabilitado: **401** con ProblemDetails.
-
-Se validan firma HS256, emisor, audiencia y expiración sin tolerancia adicional. El JWT contiene el identificador de usuario, sin contraseña, hash, correo ni nombre. **Cada solicitud con JWT válido consulta al usuario y roles en MongoDB** y usa sus roles actuales; deshabilitarlo o quitarle el rol afecta la siguiente solicitud que consulte ese cambio, no una operación ya autorizada. Si MongoDB falla, se devuelve 503, nunca se autoriza con datos antiguos. La salud pública sigue disponible sin token aunque MongoDB no responda.
-
-La gestión de usuarios se realiza mediante los endpoints administrativos descritos más abajo; no edite manualmente correos normalizados ni hashes.
-
-El JWT **no es una sesión revocable individualmente**: no hay lista de revocación ni cierre de sesión en servidor. El frontend debe eliminarlo al cerrar sesión o recibir 401, limpiar sus datos de autenticación y volver al login; no debe reintentar indefinidamente ni usar un refresh token inexistente. Al vencer los 30 minutos, se requiere un nuevo login. Deshabilitar una cuenta bloquea sus tokens mientras siga deshabilitada; rehabilitarla permite reutilizar un token todavía vigente. Cambiar una contraseña no invalida tokens ya emitidos. Rotar la clave invalida todos los JWT anteriores.
-
-Use preferentemente memoria para guardar el token; no registre su contenido ni lo incluya en URLs. La persistencia entre recargas y la UX requieren acuerdo con el líder técnico. CORS permite el encabezado Authorization, no usa cookies y no requiere `credentials: include`. El frontend puede seguir usando su proxy Vite.
-
-### Errores
-
-Todos los errores HTTP usan `application/problem+json`. Ejemplo de credenciales incorrectas:
-
-```json
-{
-  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.2",
-  "title": "Credenciales incorrectas",
-  "status": 401
-}
-```
-
-Pueden aparecer `traceId` o `instance`; no depender de esos campos para decidir el flujo.
-
-| Estado | Significado y acción |
+| Método y ruta | Descripción |
 |---|---|
-| 400 | JSON o campos inválidos: ValidationProblemDetails con `errors`; un rol inexistente también produce ProblemDetails 400. |
-| 401 en login | Identificador desconocido, contraseña incorrecta y cuenta deshabilitada producen el mismo mensaje. |
-| 401 en endpoints protegidos | Falta token, expiró, no es válido o la cuenta no está disponible. Limpiar autenticación y volver al login. |
-| 403 | Usuario autenticado sin el rol requerido. No implica volver a autenticar. |
-| 404 | Usuario no encontrado o identificador inválido. |
-| 409 | Correo, nombre de usuario o rol duplicado, o intento de deshabilitar un administrador o quitarle ese rol. |
-| 429 | Límite compartido de 10 intentos de registro/login por IP por ventana fija de un minuto; esperar antes de intentar nuevamente. |
-| 503 | MongoDB no disponible; no confundirlo con credenciales inválidas. |
-| 500 | Error interno sin detalles técnicos para el cliente. |
+| `GET /api/health` | La API responde. |
+| `GET /api/ready` | Conexión a SQL Server y migraciones al día; 503 si no. |
+| `GET /api/categories?search&isEnabled` | Listado. |
+| `GET /api/categories/{id}` | Detalle. |
+| `POST /api/categories`, `PUT /api/categories/{id}` | `{ name }`. Nombre único. |
+| `PUT /api/categories/{id}/status` | `{ isEnabled }`. |
+| `GET /api/parts?search&categoryId&isEnabled&lowStock` | Búsqueda por código o nombre; `lowStock=true` filtra habilitados con stock menor o igual al mínimo. |
+| `GET /api/parts/{id}` | Detalle con `stock`, `isLowStock` y `categoryName`. |
+| `POST /api/parts`, `PUT /api/parts/{id}` | `{ code, name, description, categoryId, unit, location, minimumStock, isEnabled }`. El stock no se edita aquí; un repuesto nuevo empieza en 0. |
+| `DELETE /api/parts/{id}` | Solo sin movimientos; si tiene, 409 y se recomienda deshabilitarlo. |
+| `POST /api/parts/{id}/movements` | `{ type, quantity, reason, workOrderId }`. |
+| `GET /api/movements?partId&type&workOrderId` | Historial, del más reciente al más antiguo. |
+| `POST /api/movements/{id}/reversal` | `{ reason }`. Registra el movimiento compensatorio. |
+| `GET /api/vehicles?search&isEnabled`, `GET /api/vehicles/{id}` | Vehículos. |
+| `POST /api/vehicles`, `PUT /api/vehicles/{id}` | `{ plate, internalNumber, brand, model, isEnabled }`. Patente única. |
+| `GET /api/work-orders?vehicleId&status`, `GET /api/work-orders/{id}` | Órdenes. |
+| `POST /api/work-orders` | `{ vehicleId, description }`. El vehículo debe estar habilitado. |
+| `PUT /api/work-orders/{id}` | `{ description }`. No se modifica una orden cerrada. |
+| `PUT /api/work-orders/{id}/status` | `{ status }`. Transiciones: `Open` → `InProgress` → `Closed`. |
+| `GET /api/dashboard` | `{ partCount, lowStockParts, recentMovements, openOrders, inProgressOrders }`. |
+| `GET/POST /api/users`, `GET/PUT /api/users/{id}` | Gestión de cuentas (administrador). |
+| `PUT /api/users/{id}/status`, `PUT /api/users/{id}/password` | Habilitar o deshabilitar y cambiar contraseña. |
+| `GET/POST /api/roles`, `GET/PUT /api/roles/{id}` | Gestión de roles (administrador). |
 
-El límite vive en memoria por instancia y no confía en encabezados de IP reenviados.
+Los enumerados se envían y reciben como texto: `MovementType` = `Entry`, `Exit`, `Adjustment`, `Reversal`; `WorkOrderStatus` = `Open`, `InProgress`, `Closed`. Los identificadores de negocio son `int`; los de usuarios y roles, `Guid`.
 
-Decisiones a revisar con el líder: contratos JSON y registro público, rol básico `User`, restricción conservadora de administradores, duración de 30 minutos y dependencia oficial `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.15. La matriz de permisos de negocio sigue pendiente; no hay pantallas ni funcionalidad de negocio terminadas.
+## Movimientos de stock
 
-## Gestión inicial de usuarios para Jonathan
+- `Entry`: cantidad positiva, sin orden.
+- `Exit`: cantidad positiva que se descuenta; requiere una orden abierta o en curso.
+- `Adjustment`: cantidad con signo, distinta de cero, por conteo físico.
+- `Reversal`: solo mediante `/api/movements/{id}/reversal`; invierte la cantidad del original. Una reversión no se revierte y un movimiento se revierte una sola vez.
+- Cada movimiento guarda `stockAfter`, el usuario y la fecha.
+- La actualización de stock y el registro del movimiento ocurren en una transacción SQL. La actualización es condicional (`Stock + cantidad >= 0`), así que dos salidas simultáneas nunca dejan stock negativo; la que no alcanza recibe 409 "Stock insuficiente para registrar el movimiento".
 
-Todas las rutas requieren JWT de un usuario habilitado con rol exacto `Administrator`; otro rol recibe 403. No se incluye `password` ni `passwordHash` en las respuestas. Los ejemplos son ficticios:
+## Errores
 
-| Método y ruta | Entrada / resultado |
+Todas las respuestas de error son ProblemDetails con `title` en español:
+
+| Código | Caso |
 |---|---|
-| `GET /api/users?page=1&pageSize=20` | 200 con `{ "items": [...], "page": 1, "pageSize": 20, "total": 2 }`; página 1–100000, tamaño 1–100; orden por correo normalizado. |
-| `GET /api/users/{id}` | 200 con usuario; 404 si no existe o el ObjectId es inválido. |
-| `POST /api/users` | Crea y devuelve usuario con 201 y encabezado `Location`; 400 por roles inválidos y 409 por correo o nombre de usuario duplicado. |
-| `PUT /api/users/{id}` | Reemplaza correo, nombre visible, nombre de usuario y roles; 204, 400, 404 o 409. |
-| `PUT /api/users/{id}/status` | `{ "isEnabled": false }` o `true`; 204, 404 o 409. |
-| `PUT /api/users/{id}/password` | `{ "password": "<contraseña nueva>" }`; 204 o 404. |
+| 400 | Validación (`errors` por campo) o JSON inválido. |
+| 401 | Sin token, token inválido o credenciales incorrectas. |
+| 403 | Sin permisos. |
+| 404 | Recurso inexistente. |
+| 409 | Duplicados, stock insuficiente, reversión repetida, transición inválida, último administrador. |
+| 429 | Demasiados intentos de registro o login. |
+| 503 | Base de datos no disponible. |
 
-Creación:
-
-```json
-{
-  "details": {
-    "email": "operador@example.test",
-    "userName": "operador",
-    "displayName": "Operador de ejemplo",
-    "roles": ["User"]
-  },
-  "password": "Ejemplo-ficticio-no-utilizar"
-}
-```
-
-Respuesta 201 (también es la forma de cada elemento de `items`):
-
-```json
-{
-  "id": "507f1f77bcf86cd799439011",
-  "email": "operador@example.test",
-  "displayName": "Operador de ejemplo",
-  "roles": ["User"],
-  "isEnabled": true,
-  "userName": "operador"
-}
-```
-
-Para `PUT /api/users/{id}`, envíe el objeto interno `details` directamente, con `email`, `userName`, `displayName` y `roles`. Se aplican las mismas restricciones de registro; `roles` contiene 1–5 nombres únicos de roles existentes. La asignación no distingue mayúsculas y usa el nombre canónico. Solo `Administrator` concede permisos administrativos. Los roles de negocio deben acordarse con el líder y no conceden permisos adicionales por sí solos.
-
-Para evitar dejar el sistema sin administrador aun con cambios concurrentes, la API no permite deshabilitar ninguna cuenta con rol `Administrator` ni quitarle dicho rol, incluso si hay otros administradores. Es una restricción conservadora, no un mecanismo de recuperación ante cambios externos a la API. Cambiar una contraseña no invalida JWT vigentes. Todos los errores son ProblemDetails y entradas inválidas devuelven 400. La paginación no es una instantánea ante cambios concurrentes.
-
-### Gestión de roles
-
-Todas estas rutas requieren token y rol `Administrator`:
-
-| Método y ruta | Entrada / resultado |
-|---|---|
-| `GET /api/roles` | 200 con arreglo de roles `{ "id", "name", "description" }`. |
-| `GET /api/roles/{id}` | 200 con rol o 404. |
-| `POST /api/roles` | `{ "name": "Mechanic", "description": "Mecánico" }`; 201 y `Location`, 400 o 409 por nombre duplicado. |
-| `PUT /api/roles/{id}` | `{ "description": "Descripción actualizada" }`; 204, 400 o 404. |
-
-El nombre tiene 1–50 letras ASCII, números, guiones o guiones bajos; la descripción es obligatoria y tiene hasta 200 caracteres. Los nombres son inmutables y únicos sin distinguir mayúsculas. No se implementan eliminación, deshabilitación ni permisos granulares de roles.
-
-## Diagnóstico
-
-- `Jwt:Key` ausente: ejecute `scripts\setup-development.ps1` desde la raíz y seleccione el perfil `http`; no elimine la clave para resolver otros errores.
-- `/api/health` 200 y `/api/ready` 503: compruebe servicio, URI efectiva, nombre de base, acceso de red y permisos de lectura/escritura/índice. Revise logs sin publicar credenciales. Atlas requiere IP permitida y DNS/SRV operativo; un standalone no debe usar `replicaSet=rs0`.
-- Si había correos, nombres de usuario o nombres de rol normalizados duplicados, o los roles básicos tienen nombres incompatibles, pida al responsable de datos revisar y resolverlos; la API no los modifica. Si MongoDB vuelve, la inicialización reintenta automáticamente.
-- Si F5 se detiene por configuración, revise la ventana de salida y las variables de entorno; `--no-launch-profile` requiere seleccionar Development explícitamente.
-
-## Verificación
+## Pruebas
 
 ```powershell
 dotnet restore
-dotnet build --no-restore -c Release -warnaserror
-$env:INVENTORY_TEST_MONGO = "mongodb://localhost:27017/?replicaSet=rs0"
-dotnet test --no-build -c Release
+dotnet build -c Release -warnaserror
+dotnet test
 ```
 
-Las pruebas generan claves y contraseñas efímeras. Sin `INVENTORY_TEST_MONGO`, se omiten las pruebas de MongoDB. Disponibilidad y transacciones usan `TransportWorkshopTests` y eliminan sus colecciones temporales; autenticación y gestión crean bases aisladas con identificadores aleatorios y las eliminan al terminar. Use una instancia autorizada para crear y eliminar datos de prueba. La prueba de transacciones requiere replica set; use el de CI o `rs0` local.
+Las pruebas crean una base temporal `InventoryTests_<guid>` en LocalDB, aplican las migraciones y la eliminan al terminar. Para otra instancia, definir la variable `INVENTORY_TEST_SQLSERVER` con una cadena de conexión a un servidor de pruebas; el nombre de la base lo genera la prueba.
 
-La suite cubre autenticación, permisos, configuración, errores, CRUD inicial, reinicialización, índice y pruebas contra el driver real. Swagger describe Bearer y las rutas protegidas. La CI existente prepara su replica set.
+Cubren registro y login, JWT, 401 y 403, usuarios y protección del último administrador, catálogo, vehículos y órdenes, movimientos, reversiones, concurrencia de salidas y reversiones simultáneas, dashboard, Swagger y salud.
+
+## Despliegue
+
+Preparado, no ejecutado. No se creó ningún servicio ni se activó facturación.
+
+1. Elegir una instancia de SQL Server administrada (por ejemplo, Azure SQL) y un hosting para .NET 10 con decisión y autorización del líder técnico.
+2. Configurar en el hosting, como variables de entorno: `ASPNETCORE_ENVIRONMENT=Production`, `ConnectionStrings__Inventory`, `Jwt__Key` (nueva, aleatoria) y `Cors__AllowedOrigins__0` con la URL del frontend.
+3. Generar el script idempotente de migraciones, revisarlo y aplicarlo.
+4. Publicar con `dotnet publish src/Inventory.Api -c Release -o artifacts/publish`.
+5. Ejecutar una vez `--initialize-admin` con variables `BootstrapAdmin__*` y eliminarlas.
+6. Verificar `/api/ready`, el login y el frontend contra la URL pública. Servir siempre por HTTPS.
+
+## Datos de la versión con MongoDB
+
+La versión anterior usaba MongoDB. No se borraron ni modificaron bases de MongoDB, y **no se migraron datos** a SQL Server. El código anterior quedó respaldado fuera de los repositorios. Si se necesitan esos datos, la estrategia propuesta es:
+
+1. Exportar en modo lectura cada colección (`mongoexport --jsonArray`) a archivos locales fuera de Git.
+2. Escribir un importador puntual que cargue, en este orden, categorías, repuestos (con stock en 0), vehículos y órdenes, y que reconstruya el stock registrando los movimientos históricos a través de los servicios, para conservar las validaciones.
+3. Usuarios: no se pueden trasladar los hashes de contraseña; crear las cuentas y pedir restablecimiento.
+4. Ejecutarlo primero contra una base de prueba y comparar totales de stock por repuesto antes de aplicarlo.
