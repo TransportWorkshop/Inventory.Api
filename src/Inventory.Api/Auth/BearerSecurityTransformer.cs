@@ -20,21 +20,18 @@ public sealed class BearerSecurityTransformer : IOpenApiDocumentTransformer
 
         foreach (var description in context.DescriptionGroups.SelectMany(group => group.Items))
         {
-            if (!description.ActionDescriptor.EndpointMetadata.OfType<IAuthorizeData>().Any()
+            var metadata = description.ActionDescriptor.EndpointMetadata;
+            if (!metadata.OfType<IAuthorizeData>().Any() || metadata.OfType<IAllowAnonymous>().Any()
                 || description.RelativePath is null || description.HttpMethod is null)
             {
                 continue;
             }
 
             var path = "/" + description.RelativePath;
-            var method = new HttpMethod(description.HttpMethod);
-            if (document.Paths.TryGetValue(path, out var item) && item.Operations?.TryGetValue(method, out var operation) == true)
+            if (document.Paths.TryGetValue(path, out var item) && item.Operations?.TryGetValue(new HttpMethod(description.HttpMethod), out var operation) == true)
             {
-                operation.Security = [new OpenApiSecurityRequirement
-                {
-                    [new OpenApiSecuritySchemeReference("Bearer", document)] = []
-                }];
-                if (description.ActionDescriptor.EndpointMetadata.OfType<IAuthorizeData>().Any(data => data.Policy == "Administrator"))
+                operation.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("Bearer", document)] = [] }];
+                if (metadata.OfType<IAuthorizeData>().Any(data => data.Policy == AuthSetup.AdministratorPolicy))
                 {
                     operation.Description = "Requiere un JWT válido y el rol Administrator.";
                 }

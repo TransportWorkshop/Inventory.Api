@@ -1,4 +1,5 @@
 @host = http://localhost:5080
+@token = pegar-el-accessToken-del-login
 
 GET {{host}}/api/health
 
@@ -8,8 +9,42 @@ GET {{host}}/api/ready
 
 ###
 
-GET {{host}}/openapi/v1.json
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "identifier": "admin",
+  "password": "contraseña-local"
+}
 
 ###
 
-GET {{host}}/swagger/index.html
+GET {{host}}/api/auth/me
+Authorization: Bearer {{token}}
+
+###
+
+GET {{host}}/api/parts?search=FIL&lowStock=false&page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+###
+
+POST {{host}}/api/parts/1/movements
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "type": "Entry",
+  "quantity": 10,
+  "reason": "Compra"
+}
+
+###
+
+GET {{host}}/api/movements?partId=1
+Authorization: Bearer {{token}}
+
+###
+
+GET {{host}}/api/dashboard
+Authorization: Bearer {{token}}
