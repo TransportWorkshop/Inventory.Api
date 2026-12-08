@@ -23,9 +23,12 @@ public sealed class VehicleRequest
 
     [Required(ErrorMessage = "Indique si el vehículo está habilitado.")]
     public bool? IsEnabled { get; init; }
+
+    [Range(1, int.MaxValue, ErrorMessage = "El cliente no es válido.")]
+    public int? ClientId { get; init; }
 }
 
-public sealed record VehicleResponse(int Id, string Plate, string InternalNumber, string Brand, string Model, bool IsEnabled);
+public sealed record VehicleResponse(int Id, string Plate, string InternalNumber, string Brand, string Model, bool IsEnabled, int? ClientId, string? ClientName);
 
 public sealed class CreateWorkOrderRequest
 {
@@ -52,4 +55,5 @@ public sealed class ChangeWorkOrderStatusRequest
 }
 
 public sealed record WorkOrderResponse(int Id, int VehicleId, string VehiclePlate, string Description, WorkOrderStatus Status,
-    string CreatedByName, DateTimeOffset CreatedAt);
+    string CreatedByName, DateTimeOffset CreatedAt, string? ClosedByName, DateTimeOffset? ClosedAt, string? ClientName,
+    Guid? StartedById, string? StartedByName, DateTimeOffset? StartedAt);

@@ -6,10 +6,12 @@ namespace Inventory.Services.Accounts;
 
 public sealed record AuthenticatedUser(UserResponse User, string SecurityStamp);
 
+public sealed record LoginResult(AuthenticatedUser? Account, bool ApprovalPending = false);
+
 public interface IAuthService
 {
     Task<Result<UserResponse>> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken);
-    Task<AuthenticatedUser?> LoginAsync(LoginRequest request);
+    Task<LoginResult> LoginAsync(LoginRequest request);
     Task<AuthenticatedUser?> FindActiveAsync(Guid id, string? securityStamp);
 }
 
@@ -27,41 +29,43 @@ public sealed class AuthService(UserManager<AppUser> users, IUserService account
             Email = request.Email,
             Password = request.Password,
             Roles = [AppRole.User]
-        }, cancellationToken);
+        }, cancellationToken, emailConfirmed: false);
         if (!created.Succeeded) return Result<UserResponse>.Fail(created);
         var user = created.Value!;
         return new UserResponse(user.Id, user.Email, user.DisplayName, user.UserName, user.Roles);
     }
 
-    public async Task<AuthenticatedUser?> LoginAsync(LoginRequest request)
+    public async Task<LoginResult> LoginAsync(LoginRequest request)
     {
         var identifier = request.Identifier.Trim();
         var user = identifier.Contains('@') ? await users.FindByEmailAsync(identifier) : await users.FindByNameAsync(identifier);
         if (user is null)
         {
             users.PasswordHasher.VerifyHashedPassword(DummyUser, DummyHash, request.Password);
-            return null;
+            return new LoginResult(null);
         }
 
         if (await users.IsLockedOutAsync(user))
         {
-            return null;
+            return new LoginResult(null);
         }
 
         if (!await users.CheckPasswordAsync(user, request.Password))
         {
             await users.AccessFailedAsync(user);
-            return null;
+            return new LoginResult(null);
         }
 
         await users.ResetAccessFailedCountAsync(user);
-        return user.IsEnabled ? await ToAuthenticatedAsync(user) : null;
+        if (user.ApprovalStatus == "Pending") return new LoginResult(null, ApprovalPending: true);
+        if (!user.IsEnabled || user.ApprovalStatus != "Approved") return new LoginResult(null);
+        return new LoginResult(await ToAuthenticatedAsync(user));
     }
 
     public async Task<AuthenticatedUser?> FindActiveAsync(Guid id, string? securityStamp)
     {
         var user = await users.FindByIdAsync(id.ToString());
-        return user is { IsEnabled: true } && user.SecurityStamp == securityStamp ? await ToAuthenticatedAsync(user) : null;
+        return user is { IsEnabled: true, ApprovalStatus: "Approved" } && user.SecurityStamp == securityStamp ? await ToAuthenticatedAsync(user) : null;
     }
 
     private async Task<AuthenticatedUser> ToAuthenticatedAsync(AppUser user) => new(

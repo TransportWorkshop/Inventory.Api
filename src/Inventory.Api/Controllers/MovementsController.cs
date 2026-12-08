@@ -22,7 +22,7 @@ public sealed class MovementsController(IStockService stock) : ApiControllerBase
         Ok(await stock.HistoryAsync(partId, type, workOrderId, page, pageSize, cancellationToken));
 
     [HttpPost("{id:int}/reversal")]
-    [Authorize(Policy = AuthSetup.AdministratorPolicy)]
+    [Authorize(Policy = AuthSetup.CatalogPolicy)]
     [ProducesResponseType<MovementResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]

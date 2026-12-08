@@ -1,5 +1,4 @@
-using Inventory.Data;
-using Microsoft.EntityFrameworkCore;
+using Inventory.Data.Repositories;
 
 namespace Inventory.Services;
 
@@ -15,11 +14,11 @@ public interface IDatabaseStatusService
     Task<DatabaseStatus> CheckAsync(CancellationToken cancellationToken);
 }
 
-public sealed class DatabaseStatusService(InventoryDbContext db) : IDatabaseStatusService
+public sealed class DatabaseStatusService(IDatabaseRepository database) : IDatabaseStatusService
 {
     public async Task<DatabaseStatus> CheckAsync(CancellationToken cancellationToken)
     {
-        if (!await db.Database.CanConnectAsync(cancellationToken)) return DatabaseStatus.Unavailable;
-        return (await db.Database.GetPendingMigrationsAsync(cancellationToken)).Any() ? DatabaseStatus.PendingMigrations : DatabaseStatus.Ready;
+        if (!await database.CanConnectAsync(cancellationToken)) return DatabaseStatus.Unavailable;
+        return await database.HasPendingMigrationsAsync(cancellationToken) ? DatabaseStatus.PendingMigrations : DatabaseStatus.Ready;
     }
 }

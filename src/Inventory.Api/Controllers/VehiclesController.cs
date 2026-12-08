@@ -16,9 +16,9 @@ public sealed class VehiclesController(IVehicleService vehicles) : ApiController
     [ProducesResponseType<PageResponse<VehicleResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PageResponse<VehicleResponse>>> List([FromQuery, StringLength(100)] string? search = null,
-        [FromQuery] bool? isEnabled = null, [FromQuery, Range(1, 100000)] int page = 1, [FromQuery, Range(1, 100)] int pageSize = 20,
+        [FromQuery] bool? isEnabled = null, [FromQuery, Range(1, int.MaxValue)] int? clientId = null, [FromQuery, Range(1, 100000)] int page = 1, [FromQuery, Range(1, 100)] int pageSize = 20,
         CancellationToken cancellationToken = default) =>
-        Ok(await vehicles.ListAsync(search, isEnabled, page, pageSize, cancellationToken));
+        Ok(await vehicles.ListAsync(search, isEnabled, clientId, page, pageSize, cancellationToken));
 
     [HttpGet("{id:int}")]
     [ProducesResponseType<VehicleResponse>(StatusCodes.Status200OK)]
@@ -27,7 +27,7 @@ public sealed class VehiclesController(IVehicleService vehicles) : ApiController
         await vehicles.FindAsync(id, cancellationToken) is { } vehicle ? Ok(vehicle) : NotFoundProblem("Vehículo no encontrado");
 
     [HttpPost]
-    [Authorize(Policy = AuthSetup.AdministratorPolicy)]
+    [Authorize(Policy = AuthSetup.FleetPolicy)]
     [ProducesResponseType<VehicleResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -39,7 +39,7 @@ public sealed class VehiclesController(IVehicleService vehicles) : ApiController
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Policy = AuthSetup.AdministratorPolicy)]
+    [Authorize(Policy = AuthSetup.FleetPolicy)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]

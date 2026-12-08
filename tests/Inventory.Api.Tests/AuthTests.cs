@@ -25,6 +25,15 @@ public sealed class AuthTests(ApiFixture api)
         })).ReadAsync<UserResponse>(HttpStatusCode.Created);
 
         Assert.Equal(["User"], registered.Roles);
+        await (await client.PostAsJsonAsync("/api/auth/login", new { identifier = userName, password = ApiFixture.Password }))
+            .AssertProblemAsync(HttpStatusCode.Forbidden, "Su solicitud está pendiente de aprobación por administración.");
+
+        var manager = await api.ClientForAsync("Manager");
+        await (await client.PutAsync($"/api/users/{registered.Id}/approval/true", null)).AssertStatusAsync(HttpStatusCode.Unauthorized);
+        await (await manager.PutAsync($"/api/users/{registered.Id}/approval/true", null)).AssertStatusAsync(HttpStatusCode.Conflict);
+        await (await manager.PutAsJsonAsync($"/api/users/{registered.Id}", new { displayName = "Persona Registrada", userName, email = $"{userName}@example.test", roles = new[] { "User" }, branchIds = new[] { 1 } })).AssertStatusAsync(HttpStatusCode.NoContent);
+        await (await manager.PutAsync($"/api/users/{registered.Id}/approval/true", null)).AssertStatusAsync(HttpStatusCode.NoContent);
+
         foreach (var identifier in new[] { userName.ToUpperInvariant(), $"{userName}@EXAMPLE.test" })
         {
             var login = await (await client.PostAsJsonAsync("/api/auth/login", new { identifier, password = ApiFixture.Password }))
@@ -38,6 +47,20 @@ public sealed class AuthTests(ApiFixture api)
         var body = await raw.Content.ReadAsStringAsync();
         Assert.DoesNotContain("passwordHash", body, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("securityStamp", body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task RejectRegistration_PreventsLoginAndReactivation()
+    {
+        var userName = ApiFixture.Unique("reenvio");
+        var client = api.Factory.CreateClient();
+        var registered = await (await client.PostAsJsonAsync("/api/auth/register", new { displayName = "Pendiente", userName, email = $"{userName}@example.test", password = ApiFixture.Password }))
+            .ReadAsync<UserResponse>(HttpStatusCode.Created);
+        var manager = await api.ClientForAsync("Manager");
+        await (await manager.PutAsync($"/api/users/{registered.Id}/approval/false", null)).AssertStatusAsync(HttpStatusCode.NoContent);
+        await (await manager.PutAsJsonAsync($"/api/users/{registered.Id}/status", new { isEnabled = true })).AssertStatusAsync(HttpStatusCode.Conflict);
+        await (await manager.PutAsync($"/api/users/{registered.Id}/approval/true", null)).AssertStatusAsync(HttpStatusCode.Conflict);
+        await (await client.PostAsJsonAsync("/api/auth/login", new { identifier = userName, password = ApiFixture.Password })).AssertStatusAsync(HttpStatusCode.Unauthorized);
     }
 
     [Fact]

@@ -1,8 +1,10 @@
 using Inventory.Data;
+using Inventory.Data.Repositories;
 using Inventory.Entities;
 using Inventory.Services.Accounts;
 using Inventory.Services.Catalog;
 using Inventory.Services.Fleet;
+using Inventory.Services.Organization;
 using Inventory.Services.Stock;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +16,7 @@ public static class ServiceCollectionExtensions
 {
     public static IServiceCollection AddInventoryServices(this IServiceCollection services, string connectionString)
     {
+        services.AddScoped<RequestContext>();
         services.AddDbContext<InventoryDbContext>(options => options.UseSqlServer(connectionString));
         services.AddIdentityCore<AppUser>(options =>
             {
@@ -31,6 +34,20 @@ public static class ServiceCollectionExtensions
             .AddRoles<AppRole>()
             .AddEntityFrameworkStores<InventoryDbContext>();
         services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<IDatabaseRepository, DatabaseRepository>();
+        services.AddScoped<IAccountRepository, AccountRepository>();
+        services.AddScoped<ICategoryRepository, CategoryRepository>();
+        services.AddScoped<IPartRepository, PartRepository>();
+        services.AddScoped<IVehicleRepository, VehicleRepository>();
+        services.AddScoped<IWorkOrderRepository, WorkOrderRepository>();
+        services.AddScoped<IStockMovementRepository, StockMovementRepository>();
+        services.AddScoped<ICompanyRepository, CompanyRepository>();
+        services.AddScoped<IClientRepository, ClientRepository>();
+        services.AddScoped<IAuditRepository, AuditRepository>();
+        services.AddScoped<AuditLog>();
+        services.AddScoped<IAuditService>(provider => provider.GetRequiredService<AuditLog>());
+        services.AddScoped<ICompanyService, CompanyService>();
+        services.AddScoped<IClientService, ClientService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<IRoleService, RoleService>();

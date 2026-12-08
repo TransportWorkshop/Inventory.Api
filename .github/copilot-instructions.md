@@ -27,11 +27,11 @@ Proyecto: Inventory.Api, la API de gestión de inventario de repuestos de un tal
 
 - Solución por capas en `Inventory.Api.slnx`:
   - `src/Inventory.Entities`: entidades y contratos (DTO de entrada y salida con sus validaciones).
-  - `src/Inventory.Data`: `InventoryDbContext`, configuración del modelo, índices y migraciones.
-  - `src/Inventory.Services`: reglas de negocio. Cada servicio expone una interfaz y se registra por DI en `AddInventoryServices`. Devuelve `Result` o `Result<T>`, nunca entidades.
+  - `src/Inventory.Data`: `InventoryDbContext`, configuración del modelo, índices, migraciones y repositorios (`Repositories/`). Hay un repositorio con interfaz por agregado (`IPartRepository`, `IStockMovementRepository`, etc.); encapsulan las consultas y proyecciones a DTO, sin reglas de negocio.
+  - `src/Inventory.Services`: reglas de negocio y mensajes. Cada servicio expone una interfaz, usa solo repositorios y se registra por DI en `AddInventoryServices`. Devuelve `Result` o `Result<T>`, nunca entidades.
   - `src/Inventory.Api`: controladores, autenticación, configuración y manejo de errores.
   - `tests/Inventory.Api.Tests`: pruebas de integración por endpoint.
-- Los controladores solo usan servicios; nunca acceden al `DbContext`.
+- Los controladores solo usan servicios y los servicios solo usan repositorios: ninguno de los dos recibe el `DbContext` (lo verifica `ArchitectureTests`). Las transacciones se abren con `IDatabaseRepository` y abarcan a todos los repositorios del mismo request.
 - El stock solo cambia mediante movimientos. Cada cambio de stock y su registro se guardan en una única transacción SQL, con actualización condicional que impide stock negativo.
 - Errores: ProblemDetails en español a través de `ApiControllerBase`. No devolver texto plano.
 - Configuración: `IOptions<T>` con validación. Los secretos van en user-secrets en desarrollo y en variables de entorno en despliegue. Nunca en Git.

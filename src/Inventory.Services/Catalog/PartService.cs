@@ -1,5 +1,5 @@
-using System.Linq.Expressions;
 using Inventory.Data;
+using Inventory.Data.Repositories;
 using Inventory.Entities;
 using Inventory.Entities.Contracts;
 using Microsoft.Data.SqlClient;
@@ -16,60 +16,45 @@ public interface IPartService
     Task<Result> DeleteAsync(int id, CancellationToken cancellationToken);
 }
 
-public sealed class PartService(InventoryDbContext db) : IPartService
+public sealed class PartService(IPartRepository parts, ICategoryRepository categories, RequestContext context, AuditLog audit) : IPartService
 {
     private const string NotFound = "Repuesto no encontrado";
     private const string Duplicate = "El código del repuesto ya existe";
     private const string InvalidCategory = "La categoría no existe o está deshabilitada";
+    private const string NoBranch = "No tiene un local habilitado asignado";
 
-    internal static readonly Expression<Func<Part, PartResponse>> ToResponse = part => new PartResponse(part.Id, part.Code, part.Name,
-        part.Description, part.CategoryId, part.Category.Name, part.Unit, part.Location, part.MinimumStock, part.Stock, part.IsEnabled,
-        part.Stock <= part.MinimumStock);
+    public Task<PageResponse<PartResponse>> ListAsync(string? search, int? categoryId, bool? isEnabled, bool lowStock, int page, int pageSize, CancellationToken cancellationToken) =>
+        parts.ListAsync(search, categoryId, isEnabled, lowStock, page, pageSize, cancellationToken);
 
-    public Task<PageResponse<PartResponse>> ListAsync(string? search, int? categoryId, bool? isEnabled, bool lowStock, int page, int pageSize, CancellationToken cancellationToken)
-    {
-        var query = db.Parts.AsNoTracking();
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim();
-            query = query.Where(part => part.Code.Contains(term) || part.Name.Contains(term));
-        }
-        if (categoryId.HasValue) query = query.Where(part => part.CategoryId == categoryId.Value);
-        if (isEnabled.HasValue) query = query.Where(part => part.IsEnabled == isEnabled.Value);
-        if (lowStock) query = query.Where(part => part.IsEnabled && part.Stock <= part.MinimumStock);
-        return query.OrderBy(part => part.Code).ThenBy(part => part.Id).Select(ToResponse).ToPageAsync(page, pageSize, cancellationToken);
-    }
-
-    public Task<PartResponse?> FindAsync(int id, CancellationToken cancellationToken) =>
-        db.Parts.AsNoTracking().Where(part => part.Id == id).Select(ToResponse).SingleOrDefaultAsync(cancellationToken);
+    public Task<PartResponse?> FindAsync(int id, CancellationToken cancellationToken) => parts.FindAsync(id, cancellationToken);
 
     public async Task<Result<PartResponse>> CreateAsync(PartRequest request, CancellationToken cancellationToken)
     {
-        if (!await db.Categories.AnyAsync(category => category.Id == request.CategoryId && category.IsEnabled, cancellationToken))
+        if (!await categories.IsEnabledAsync(request.CategoryId!.Value, cancellationToken))
         {
             return Result<PartResponse>.Fail(Result.Conflict(InvalidCategory));
         }
 
-        var part = new Part();
+        if (context.BranchId is not { } branchId) return Result<PartResponse>.Fail(Result.Conflict(NoBranch));
+        var part = new Part { BranchId = branchId };
         Apply(part, request);
-        db.Parts.Add(part);
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            await parts.AddAsync(part, cancellationToken);
         }
         catch (DbUpdateException exception) when (exception.IsUniqueViolation())
         {
             return Result<PartResponse>.Fail(Result.Conflict(Duplicate));
         }
-        return (await FindAsync(part.Id, cancellationToken))!;
+        await audit.WriteAsync("Part.Created", "Part", part.Id, Describe(part), cancellationToken);
+        return (await parts.FindAsync(part.Id, cancellationToken))!;
     }
 
     public async Task<Result> UpdateAsync(int id, PartRequest request, CancellationToken cancellationToken)
     {
-        var part = await db.Parts.SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
+        var part = await parts.GetForUpdateAsync(id, cancellationToken);
         if (part is null) return Result.NotFound(NotFound);
-        if (part.CategoryId != request.CategoryId
-            && !await db.Categories.AnyAsync(category => category.Id == request.CategoryId && category.IsEnabled, cancellationToken))
+        if (part.CategoryId != request.CategoryId && !await categories.IsEnabledAsync(request.CategoryId!.Value, cancellationToken))
         {
             return Result.Conflict(InvalidCategory);
         }
@@ -77,27 +62,32 @@ public sealed class PartService(InventoryDbContext db) : IPartService
         Apply(part, request);
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
-            return Result.Ok();
+            await parts.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException exception) when (exception.IsUniqueViolation())
         {
             return Result.Conflict(Duplicate);
         }
+        await audit.WriteAsync("Part.Updated", "Part", id, Describe(part), cancellationToken);
+        return Result.Ok();
     }
 
     public async Task<Result> DeleteAsync(int id, CancellationToken cancellationToken)
     {
         try
         {
-            var deleted = await db.Parts.Where(part => part.Id == id).ExecuteDeleteAsync(cancellationToken);
-            return deleted == 0 ? Result.NotFound(NotFound) : Result.Ok();
+            if (await parts.DeleteAsync(id, cancellationToken) == 0) return Result.NotFound(NotFound);
         }
         catch (SqlException exception) when (exception.Number == 547)
         {
             return Result.Conflict("El repuesto tiene movimientos registrados; deshabilítelo en lugar de eliminarlo");
         }
+        await audit.WriteAsync("Part.Deleted", "Part", id, $"Repuesto {id} eliminado", cancellationToken);
+        return Result.Ok();
     }
+
+    private static string Describe(Part part) =>
+        $"{part.Code} {part.Name}; mínimo {part.MinimumStock} {part.Unit}; ubicación {part.Location}; {(part.IsEnabled ? "habilitado" : "deshabilitado")}";
 
     private static void Apply(Part part, PartRequest request)
     {

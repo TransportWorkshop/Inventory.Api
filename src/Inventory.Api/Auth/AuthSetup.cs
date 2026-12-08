@@ -4,6 +4,7 @@ using Inventory.Entities;
 using Inventory.Entities.Contracts;
 using Inventory.Services.Accounts;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -13,6 +14,19 @@ namespace Inventory.Api.Auth;
 public static class AuthSetup
 {
     public const string AdministratorPolicy = "Administrator";
+    public const string ManagementPolicy = "Management";
+    public const string CatalogPolicy = "Catalog";
+    public const string FleetPolicy = "Fleet";
+    public const string WorkProgressPolicy = "WorkProgress";
+    public const string StockExitPolicy = "StockExit";
+
+    public static readonly string[] ManagementRoles = [AppRole.Administrator, AppRole.Manager];
+    public static readonly string[] CatalogRoles = [.. ManagementRoles, AppRole.StoreKeeper];
+    public static readonly string[] FleetRoles = [.. ManagementRoles, AppRole.WorkshopChief];
+    public static readonly string[] WorkProgressRoles = [.. FleetRoles, AppRole.Mechanic];
+    public static readonly string[] AnyOrderExitRoles = [.. CatalogRoles, AppRole.WorkshopChief];
+    public static readonly string[] StockExitRoles = [.. AnyOrderExitRoles, AppRole.Mechanic];
+    public static readonly string[] ProtectedAccountRoles = [AppRole.Administrator, AppRole.Manager];
     private const string RoleClaim = "role";
     private const string NameClaim = "name";
     private const string UserNameClaim = "preferred_username";
@@ -25,6 +39,7 @@ public static class AuthSetup
             .Validate(options => Encoding.UTF8.GetByteCount(options.Key) >= 32, "Jwt:Key debe contener al menos 32 bytes y proceder de una fuente secreta.")
             .ValidateOnStart();
         services.AddSingleton<TokenService>();
+        new IdentityBuilder(typeof(AppUser), typeof(AppRole), services).AddDefaultTokenProviders();
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
             .Configure<IOptions<JwtOptions>>((bearer, settings) =>
@@ -50,9 +65,17 @@ public static class AuthSetup
                 };
                 bearer.Events = new JwtBearerEvents { OnTokenValidated = ValidateCurrentUserAsync };
             });
-        services.AddAuthorizationBuilder().AddPolicy(AdministratorPolicy, policy => policy.RequireRole(AppRole.Administrator));
+        services.AddAuthorizationBuilder()
+            .AddPolicy(AdministratorPolicy, policy => policy.RequireRole(AppRole.Administrator))
+            .AddPolicy(ManagementPolicy, policy => policy.RequireRole(ManagementRoles))
+            .AddPolicy(CatalogPolicy, policy => policy.RequireRole(CatalogRoles))
+            .AddPolicy(FleetPolicy, policy => policy.RequireRole(FleetRoles))
+            .AddPolicy(WorkProgressPolicy, policy => policy.RequireRole(WorkProgressRoles))
+            .AddPolicy(StockExitPolicy, policy => policy.RequireRole(StockExitRoles));
         return services;
     }
+
+    public static bool IsInAnyRole(this ClaimsPrincipal principal, IEnumerable<string> roles) => roles.Any(principal.IsInRole);
 
     public static Guid GetUserId(this ClaimsPrincipal principal) => Guid.Parse(principal.FindFirstValue(JwtRegisteredClaimNames.Sub)!);
 

@@ -29,13 +29,18 @@ public sealed class AuthController(IAuthService auth, TokenService tokens) : Api
     [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<LoginResponse>> Login(LoginRequest request)
     {
-        var account = await auth.LoginAsync(request);
-        return account is null
+        var result = await auth.LoginAsync(request);
+        if (result.ApprovalPending)
+        {
+            return Problem(title: "Su solicitud está pendiente de aprobación por administración.", statusCode: StatusCodes.Status403Forbidden);
+        }
+        return result.Account is null
             ? Problem(title: "Credenciales incorrectas", statusCode: StatusCodes.Status401Unauthorized)
-            : Ok(tokens.Create(account));
+            : Ok(tokens.Create(result.Account));
     }
 
     [Authorize]

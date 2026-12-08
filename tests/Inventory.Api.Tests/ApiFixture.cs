@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Inventory.Entities.Contracts;
+using Inventory.Services;
 using Inventory.Services.Accounts;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -35,7 +36,9 @@ public sealed class ApiFixture : IAsyncLifetime
 
     public static string Unique(string prefix) => $"{prefix}-{Guid.NewGuid().ToString("N")[..12]}";
 
-    public async Task<ManagedUserResponse> CreateUserAsync(params string[] roles)
+    public Task<ManagedUserResponse> CreateUserAsync(params string[] roles) => CreateUserInBranchesAsync([1], roles);
+
+    public async Task<ManagedUserResponse> CreateUserInBranchesAsync(int[] branchIds, params string[] roles)
     {
         var userName = Unique("user");
         await using var scope = Factory.Services.CreateAsyncScope();
@@ -45,7 +48,8 @@ public sealed class ApiFixture : IAsyncLifetime
             UserName = userName,
             Email = $"{userName}@example.test",
             Password = Password,
-            Roles = roles.Length == 0 ? ["User"] : roles
+            Roles = roles.Length == 0 ? ["User"] : roles,
+            BranchIds = branchIds
         }, CancellationToken.None);
         Assert.True(result.Succeeded, result.Error);
         return result.Value!;

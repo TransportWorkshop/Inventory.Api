@@ -15,7 +15,8 @@ public sealed class TestDatabase : IAsyncLifetime
     }.ConnectionString;
 
     public InventoryDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<InventoryDbContext>().UseSqlServer(ConnectionString).Options);
+        new(new DbContextOptionsBuilder<InventoryDbContext>().UseSqlServer(ConnectionString).Options,
+            new RequestContext { BranchId = InventoryDbContext.InitialBranchId });
 
     public async ValueTask InitializeAsync()
     {

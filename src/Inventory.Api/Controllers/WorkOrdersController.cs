@@ -17,9 +17,9 @@ public sealed class WorkOrdersController(IWorkOrderService orders) : ApiControll
     [ProducesResponseType<PageResponse<WorkOrderResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PageResponse<WorkOrderResponse>>> List([FromQuery, Range(1, int.MaxValue)] int? vehicleId = null,
-        [FromQuery] WorkOrderStatus? status = null, [FromQuery, Range(1, 100000)] int page = 1, [FromQuery, Range(1, 100)] int pageSize = 20,
+        [FromQuery, Range(1, int.MaxValue)] int? clientId = null, [FromQuery] WorkOrderStatus? status = null, [FromQuery, Range(1, 100000)] int page = 1, [FromQuery, Range(1, 100)] int pageSize = 20,
         CancellationToken cancellationToken = default) =>
-        Ok(await orders.ListAsync(vehicleId, status, page, pageSize, cancellationToken));
+        Ok(await orders.ListAsync(vehicleId, clientId, status, page, pageSize, cancellationToken));
 
     [HttpGet("{id:int}")]
     [ProducesResponseType<WorkOrderResponse>(StatusCodes.Status200OK)]
@@ -28,7 +28,7 @@ public sealed class WorkOrdersController(IWorkOrderService orders) : ApiControll
         await orders.FindAsync(id, cancellationToken) is { } order ? Ok(order) : NotFoundProblem("Orden de trabajo no encontrada");
 
     [HttpPost]
-    [Authorize(Policy = AuthSetup.AdministratorPolicy)]
+    [Authorize(Policy = AuthSetup.FleetPolicy)]
     [ProducesResponseType<WorkOrderResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -40,7 +40,7 @@ public sealed class WorkOrdersController(IWorkOrderService orders) : ApiControll
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Policy = AuthSetup.AdministratorPolicy)]
+    [Authorize(Policy = AuthSetup.FleetPolicy)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -50,12 +50,15 @@ public sealed class WorkOrdersController(IWorkOrderService orders) : ApiControll
         FromResult(await orders.UpdateAsync(id, request, cancellationToken));
 
     [HttpPut("{id:int}/status")]
-    [Authorize(Policy = AuthSetup.AdministratorPolicy)]
+    [Authorize(Policy = AuthSetup.WorkProgressPolicy)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> ChangeStatus(int id, ChangeWorkOrderStatusRequest request, CancellationToken cancellationToken) =>
-        FromResult(await orders.ChangeStatusAsync(id, request.Status!.Value, cancellationToken));
+    public async Task<IActionResult> ChangeStatus(int id, ChangeWorkOrderStatusRequest request, CancellationToken cancellationToken)
+    {
+        if (request.Status != WorkOrderStatus.InProgress && !User.IsInAnyRole(AuthSetup.FleetRoles)) return Forbid();
+        return FromResult(await orders.ChangeStatusAsync(id, request.Status!.Value, User.GetUserId(), cancellationToken));
+    }
 }
