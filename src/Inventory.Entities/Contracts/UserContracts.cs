@@ -28,7 +28,7 @@ public sealed class ChangePasswordRequest
 }
 
 public sealed record ManagedUserResponse(Guid Id, string Email, string DisplayName, string UserName, IReadOnlyList<string> Roles, bool IsEnabled,
-    IReadOnlyList<int> BranchIds);
+    IReadOnlyList<int> BranchIds, string ApprovalStatus);
 
 public sealed class CreateRoleRequest
 {

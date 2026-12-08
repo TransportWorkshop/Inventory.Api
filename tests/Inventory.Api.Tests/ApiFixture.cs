@@ -80,24 +80,5 @@ public sealed class InventoryApiFactory(string connectionString, int authenticat
         builder.UseSetting("ConnectionStrings:Inventory", connectionString);
         builder.UseSetting("Jwt:Key", "clave-de-pruebas-de-al-menos-treinta-y-dos-bytes");
         builder.UseSetting("RateLimiting:AuthenticationPermitLimit", authenticationPermitLimit.ToString());
-        builder.UseSetting("AccountEmail:FrontendUrl", "http://localhost:3000");
-        builder.UseSetting("Email:From", "panol@example.test");
-        builder.UseSetting("Email:Host", "smtp.invalid");
-        builder.ConfigureServices(services => services.AddSingleton<IEmailSender>(Outbox));
     }
-
-    public TestOutbox Outbox { get; } = new();
-}
-
-public sealed class TestOutbox : IEmailSender
-{
-    private readonly System.Collections.Concurrent.ConcurrentQueue<EmailMessage> messages = new();
-
-    public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
-    {
-        messages.Enqueue(message);
-        return Task.CompletedTask;
-    }
-
-    public EmailMessage LastTo(string address) => messages.Last(message => string.Equals(message.To, address, StringComparison.OrdinalIgnoreCase));
 }

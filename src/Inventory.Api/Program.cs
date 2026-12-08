@@ -60,7 +60,6 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddInventoryServices(connectionString);
 builder.Services.AddInventoryAuthentication(builder.Configuration);
 builder.Services.AddInventoryRateLimits(builder.Configuration);
-builder.Services.AddInventoryEmail();
 if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
 {
     builder.Services.AddDataProtection()

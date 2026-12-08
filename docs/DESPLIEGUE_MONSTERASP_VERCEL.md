@@ -12,7 +12,6 @@ Documentación consultada el 2026-12-08. Volver a comprobarla antes de publicar,
 | SQL Server | SQL Server 2025, 1 base de 1 GB en el plan gratuito, nivel de compatibilidad configurable. La base local es SQL Server 2019 (LocalDB) y ocupa 8 MB. | Tamaño libre y versión que muestra el panel. |
 | Memoria y reposo | 256 MB por sitio. Sin solicitudes durante 3 horas, el sitio se duerme y la primera solicitud lo vuelve a iniciar. | Que la API arranque dentro de ese límite. La primera solicitud después del reposo es lenta. |
 | HTTPS | En el plan gratuito, el certificado del subdominio se pide por ticket de soporte. Let's Encrypt automático es Premium. | Pedir y comprobar HTTPS antes de publicar. Sin HTTPS no se publica: el token viaja de Vercel a la API. |
-| Correo | El plan gratuito no envía correo desde MonsterASP. La ayuda menciona un SMTP externo (por ejemplo Gmail) como opción en el plan gratuito, pero la página del plan dice lo contrario. | Probar un SMTP externo en el puerto 587 antes de abrir el registro. |
 | Copias de la base | El panel crea y descarga un `.bak`. En el plan gratuito no hay copias automáticas. La restauración de un `.bak` subido figura en el sitio, pero no está confirmado que el plan gratuito la incluya. | Que el panel ofrezca "Restore" para la base. |
 | Acceso remoto a la base | Disponible en el plan gratuito: Databases > Users > Remote access. Servidor `dbXXXX.public.databaseasp.net`, puerto 1433. Solo el usuario principal entra con SSMS o sqlcmd. | Activarlo solo mientras se migra o copia, y desactivarlo después. |
 | Node en Vercel | Vercel ofrece 22.x, 24.x y 26.x. `package.json` fija `"node": "24.x"`, igual que `.nvmrc` y la CI. | Que el build muestre Node 24. |
@@ -33,8 +32,6 @@ Navegador ──HTTPS──> Vercel (Next.js, Server Components y Server Actions
 - **Cookies:** el navegador nunca llama a la API. Las cookies son `httpOnly`, `sameSite=lax` y `secure` en producción, porque Next.js corre con `NODE_ENV=production`.
 - **JWT:** se firma con HS256 y `Jwt:Key`, y dura 30 minutos. Emisor `Inventory.Api`, audiencia `Inventory.Web`. Para producción hay que generar una clave nueva; nunca reutilizar la de desarrollo.
 - **CORS:** solo afecta a llamadas desde un navegador, como Swagger desde otro origen. Igual se configura con la URL pública del frontend.
-- **Enlaces de confirmación:** se arman con `AccountEmail:FrontendUrl`, que debe ser la URL HTTPS pública del frontend.
-- **Data Protection:** los tokens de confirmación dependen de estas claves. MonsterASP no carga el perfil del usuario del grupo de aplicaciones, así que sin una ruta persistente las claves quedan en memoria y los enlaces pendientes dejan de servir tras cada reinicio o reposo. La API ahora acepta `DataProtection:KeysPath`. Si está definida, guarda las claves en esa carpeta, sin DPAPI, como recomienda MonsterASP.
 
 ## 3. Variables de entorno
 
@@ -48,14 +45,9 @@ Ningún valor secreto va en Git ni en este documento.
 | `ConnectionStrings__Inventory` | Cadena que da el panel para la base. Usar `Encrypt=True`. | Sí |
 | `Jwt__Key` | Clave nueva de al menos 32 bytes (ver abajo). | Sí |
 | `Cors__AllowedOrigins__0` | `https://<proyecto>.vercel.app` | No |
-| `AccountEmail__FrontendUrl` | `https://<proyecto>.vercel.app` | No |
-| `Email__From` | Remitente autorizado por el SMTP elegido. | No |
-| `Email__Host`, `Email__Port`, `Email__EnableSsl` | Servidor SMTP externo, `587`, `true`. | No |
-| `Email__UserName`, `Email__Password` | Credenciales del SMTP, por ejemplo una contraseña de aplicación. | Sí |
-| `DataProtection__KeysPath` | Carpeta privada del sitio, fuera de `wwwroot`. MonsterASP sugiere `..\private\keys` respecto de la raíz del contenido; confirmar la carpeta en el administrador de archivos. | No |
 | `RateLimiting__AuthenticationPermitLimit` | Provisorio `60`. Ver la sección 7.1. | No |
 
-La API no arranca si falta `ConnectionStrings:Inventory`, `Jwt:Key`, `AccountEmail:FrontendUrl` o `Email:From`, ni si no hay `Email:Host` o `Email:PickupDirectory`. `Email:PickupDirectory` solo se usa en desarrollo.
+La API requiere `ConnectionStrings:Inventory` y `Jwt:Key`. El registro requiere aprobación de administrador o gerente y no envía correo.
 
 Generar la clave JWT en la PC, sin guardarla en archivos:
 
@@ -110,7 +102,6 @@ Antes de cualquier migración posterior sobre una base con datos: en el panel, B
    ```powershell
    cd D:\Etorrents\TP\Inventory.Api\src\Inventory.Api
    $env:ASPNETCORE_ENVIRONMENT='Production'; $env:ConnectionStrings__Inventory = Read-Host 'Cadena'; $env:Jwt__Key = Read-Host 'Clave JWT'
-   $env:AccountEmail__FrontendUrl='https://<proyecto>.vercel.app'; $env:Email__From='<remitente>'; $env:Email__Host='<smtp>'
    $env:BootstrapAdmin__DisplayName='<nombre>'; $env:BootstrapAdmin__UserName='<usuario>'; $env:BootstrapAdmin__Email='<correo real>'; $env:BootstrapAdmin__Password = Read-Host 'Contraseña'
    dotnet run -c Release -- --initialize-admin
    ```
@@ -129,7 +120,7 @@ Antes de cualquier migración posterior sobre una base con datos: en el panel, B
 1. Importar `TransportWorkshop/Inventory.Web` desde GitHub. El framework se detecta como Next.js, con build `npm run build`; la versión de Node sale de `package.json`.
 2. Cargar las variables de la sección 3 en Production.
 3. Settings > Functions > Function Regions: elegir la región más cercana al centro de datos de MonsterASP. Preguntar a MonsterASP dónde está el servidor; no suponerlo.
-4. Desplegar la rama aprobada. Agregar la URL final a `Cors__AllowedOrigins__0` y `AccountEmail__FrontendUrl` en la API, y reiniciarla.
+4. Desplegar la rama aprobada. Agregar la URL final a `Cors__AllowedOrigins__0` en la API, y reiniciarla.
 5. Controles:
    - El build usa Node 24.
    - El login y el cierre de sesión funcionan.
@@ -137,7 +128,7 @@ Antes de cualquier migración posterior sobre una base con datos: en el panel, B
    - Cambiar de local.
    - Registrar una entrada de stock de prueba y revertirla.
    - Exportar CSV.
-   - Registrar una cuenta y recibir el correo; el enlace apunta a la URL de Vercel.
+   - Registrar una cuenta y comprobar que un administrador o gerente pueda asignar un local y aprobarla.
    - Reiniciar la API y comprobar que el enlace siga sirviendo (Data Protection).
    - Revisar en celular, en claro y en oscuro.
 
@@ -228,10 +219,9 @@ Se hace en la PC hasta el paso 5. Nada se ejecuta sobre MonsterASP sin autorizac
   - La API usa ese encabezado para el limitador solo si la clave coincide.
 - **No implementado.**
 
-### 7.2 Correo
+### 7.2 Aprobación de cuentas
 
-- **Decisión:** qué SMTP externo usar (cuenta, remitente y límites diarios), y comprobar que MonsterASP Free permita la salida por el puerto 587.
-- **Riesgo:** si el envío falla durante el registro, la cuenta queda creada sin confirmar y la persona ve un error. Puede pedir un enlace nuevo en `/confirmar`. Conviene probar el SMTP antes de abrir el registro.
+No se envía correo. Un administrador o gerente debe revisar cada solicitud y asignar un local antes de aprobarla.
 
 ### 7.3 Otras decisiones
 

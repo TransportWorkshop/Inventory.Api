@@ -54,6 +54,10 @@ public sealed class UsersController(IUserService users) : ApiControllerBase
     public async Task<IActionResult> SetStatus(Guid id, StatusRequest request, CancellationToken cancellationToken) =>
         await DeniesAccountAsync(id, cancellationToken) ?? FromResult(await users.SetEnabledAsync(id, User.GetUserId(), request.IsEnabled!.Value, cancellationToken));
 
+    [HttpPut("{id:guid}/approval/{approve:bool}")]
+    public async Task<IActionResult> ReviewRegistration(Guid id, bool approve, CancellationToken cancellationToken) =>
+        await DeniesAccountAsync(id, cancellationToken) ?? FromResult(await users.ReviewRegistrationAsync(id, approve, cancellationToken));
+
     [HttpPut("{id:guid}/password")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

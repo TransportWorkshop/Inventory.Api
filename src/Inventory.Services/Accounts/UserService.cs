@@ -13,6 +13,7 @@ public interface IUserService
     Task<Result<ManagedUserResponse>> CreateAsync(CreateUserRequest request, CancellationToken cancellationToken, bool emailConfirmed = true);
     Task<Result> UpdateAsync(Guid id, Guid actorId, UserDetailsRequest request, CancellationToken cancellationToken);
     Task<Result> SetEnabledAsync(Guid id, Guid actorId, bool isEnabled, CancellationToken cancellationToken);
+    Task<Result> ReviewRegistrationAsync(Guid id, bool approve, CancellationToken cancellationToken);
     Task<Result> ChangePasswordAsync(Guid id, string password, CancellationToken cancellationToken);
 }
 
@@ -44,7 +45,9 @@ public sealed class UserService(IDatabaseRepository database, IAccountRepository
             DisplayName = request.DisplayName.Trim(),
             UserName = request.UserName.Trim(),
             Email = request.Email.Trim(),
-            EmailConfirmed = emailConfirmed
+            EmailConfirmed = emailConfirmed,
+            IsEnabled = emailConfirmed,
+            ApprovalStatus = emailConfirmed ? "Approved" : "Pending"
         };
         await using var transaction = await database.BeginTransactionAsync(cancellationToken);
         var failure = await ToFailureAsync(() => users.CreateAsync(user, request.Password))
@@ -92,6 +95,7 @@ public sealed class UserService(IDatabaseRepository database, IAccountRepository
         await using var transaction = await BeginAdministratorGuardAsync(cancellationToken);
         var user = await users.FindByIdAsync(id.ToString());
         if (user is null) return Result.NotFound(NotFound);
+        if (user.ApprovalStatus != "Approved") return Result.Conflict("La solicitud debe revisarse antes de cambiar el estado de la cuenta");
         if (!isEnabled && user.IsEnabled)
         {
             if (id == actorId) return Result.Conflict("No puede deshabilitar su propia cuenta");
@@ -105,6 +109,23 @@ public sealed class UserService(IDatabaseRepository database, IAccountRepository
         var failure = await ToFailureAsync(() => users.UpdateAsync(user));
         if (failure is not null) return failure;
         await audit.WriteAsync(isEnabled ? "User.Enabled" : "User.Disabled", "User", user.Id, $"Cuenta {user.UserName} {(isEnabled ? "habilitada" : "deshabilitada")}", cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Result.Ok();
+    }
+
+    public async Task<Result> ReviewRegistrationAsync(Guid id, bool approve, CancellationToken cancellationToken)
+    {
+        await using var transaction = await BeginAdministratorGuardAsync(cancellationToken);
+        var user = await users.FindByIdAsync(id.ToString());
+        if (user is null) return Result.NotFound(NotFound);
+        if (user.ApprovalStatus != "Pending") return Result.Conflict("Esta solicitud ya fue revisada");
+        if (approve && (await repository.FindUserBranchIdsAsync(id, cancellationToken)).Length == 0)
+            return Result.Conflict("Asigne al menos un local antes de aprobar la solicitud");
+        user.ApprovalStatus = approve ? "Approved" : "Rejected";
+        user.IsEnabled = approve;
+        var failure = await ToFailureAsync(() => users.UpdateAsync(user));
+        if (failure is not null) return failure;
+        await audit.WriteAsync(approve ? "User.Approved" : "User.Rejected", "User", user.Id, $"Solicitud de {user.UserName} {(approve ? "aprobada" : "rechazada")}", cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Result.Ok();
     }
@@ -149,7 +170,7 @@ public sealed class UserService(IDatabaseRepository database, IAccountRepository
 
     private async Task<ManagedUserResponse> ToResponseAsync(AppUser user, CancellationToken cancellationToken) =>
         new(user.Id, user.Email!, user.DisplayName, user.UserName!, (await users.GetRolesAsync(user)).Order().ToArray(), user.IsEnabled,
-            await repository.FindUserBranchIdsAsync(user.Id, cancellationToken));
+            await repository.FindUserBranchIdsAsync(user.Id, cancellationToken), user.ApprovalStatus);
 
     private static async Task<Result?> ToFailureAsync(Func<Task<IdentityResult>> operation)
     {

@@ -81,11 +81,6 @@ dotnet user-secrets set "ConnectionStrings:Inventory" "<cadena de conexión>" --
 | `Cors:AllowedOrigins` | `appsettings.*.json` o `Cors__AllowedOrigins__0` | Orígenes del navegador permitidos. En desarrollo, `http://localhost:3000`. |
 | `RateLimiting:AuthenticationPermitLimit` | `appsettings.json` | Intentos por minuto y por IP en registro y login. 10 por defecto. |
 | `BootstrapAdmin:*` | user-secrets o variables de entorno | Solo para `--initialize-admin`. |
-| `AccountEmail:FrontendUrl` | `appsettings.*.json` o `AccountEmail__FrontendUrl` | Obligatoria. Base del enlace de confirmación (`{FrontendUrl}/confirmar?usuario=…&codigo=…`). En desarrollo, `http://localhost:3000`. |
-| `Email:From` | `appsettings.*.json` o `Email__From` | Obligatoria. Remitente de los correos. |
-| `Email:PickupDirectory` | `appsettings.Development.json` | En desarrollo los correos no se envían: quedan como archivos `.eml` en `artifacts/mail`. |
-| `Email:Host`, `Email:Port`, `Email:EnableSsl`, `Email:UserName`, `Email:Password` | user-secrets o variables `Email__*` | SMTP real cuando no hay `PickupDirectory`. Puerto 587 y SSL por defecto. La contraseña nunca va en Git. |
-| `DataProtection:KeysPath` | Variable `DataProtection__KeysPath` en despliegue | Opcional. Carpeta donde se guardan las claves de Data Protection; sin ella los enlaces de confirmación pendientes dejan de servir al reiniciar en hostings que no cargan el perfil del usuario. |
 
 ## Migraciones
 
@@ -129,10 +124,9 @@ El sistema no permite quedarse sin administradores: un administrador no puede qu
 
 ## Autenticación
 
-- `POST /api/auth/register` con `{ displayName, userName, email, password }`. Contraseña de 12 a 256 caracteres. Responde 201 con `UserResponse`. El rol lo asigna el servidor. La cuenta queda sin confirmar y se envía un correo con el enlace de confirmación, que vence en 24 horas.
-- `POST /api/auth/confirm-email` con `{ userId, code }`: 204 si el código es válido; 400 "El enlace de confirmación no es válido o venció. Pida uno nuevo." si no.
-- `POST /api/auth/resend-confirmation` con `{ email }`: siempre 202, exista o no la cuenta. Solo envía si la cuenta está habilitada y sin confirmar.
-- Login de una cuenta sin confirmar, con la contraseña correcta: 403 "Confirme su correo antes de ingresar…". Las cuentas que crea un administrador o gerente quedan confirmadas. La migración `ConfirmExistingAccounts` marcó como confirmadas las cuentas que ya existían.
+- `POST /api/auth/register` crea una solicitud con rol básico, sin acceso hasta su revisión. No se envía correo ni se verifica la propiedad de la dirección.
+- Un administrador o gerente asigna un local y aprueba o rechaza la solicitud en Usuarios. El gerente no puede modificar cuentas con roles protegidos. Cada decisión queda registrada en auditoría. El rechazo no permite habilitar la cuenta mediante el cambio ordinario de estado.
+- `PUT /api/users/{id}/approval/{approve}` acepta `true` o `false` y requiere la política de gestión. La migración conserva las cuentas existentes y lleva a estado pendiente las habilitadas con correo aún no confirmado.
 - `POST /api/auth/login` con `{ identifier, password }`, donde `identifier` es correo o nombre de usuario. Responde `{ accessToken, tokenType: "Bearer", expiresAt, user }`.
 - `GET /api/auth/me` con `Authorization: Bearer <token>` devuelve el usuario actual con sus roles.
 - Credenciales incorrectas, cuenta inexistente o deshabilitada: siempre 401 "Credenciales incorrectas". Tras 5 intentos fallidos la cuenta se bloquea 5 minutos.
@@ -253,7 +247,7 @@ Cubren registro y login, JWT, 401 y 403, usuarios y protección del último admi
 
 ## Despliegue
 
-Preparado, no ejecutado. La guía completa para MonsterASP (API y SQL Server) y Vercel (frontend) está en [`docs/DESPLIEGUE_MONSTERASP_VERCEL.md`](docs/DESPLIEGUE_MONSTERASP_VERCEL.md). Cubre compatibilidad de planes, variables de entorno, HTTPS, JWT, CORS, correo, claves de Data Protection (`DataProtection:KeysPath`), migraciones, publicación, controles posteriores y el traslado de los datos de prueba con `scripts/transfer/`.
+La guía para MonsterASP (API y SQL Server) y Vercel (frontend) está en [`docs/DESPLIEGUE_MONSTERASP_VERCEL.md`](docs/DESPLIEGUE_MONSTERASP_VERCEL.md). Cubre variables de entorno, HTTPS, JWT, CORS, migraciones, publicación, controles posteriores y el traslado de datos de prueba.
 
 ## Datos de la versión con MongoDB
 

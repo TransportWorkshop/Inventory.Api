@@ -33,13 +33,14 @@ public sealed class AccountRepository(InventoryDbContext db) : IAccountRepositor
                 user.DisplayName,
                 user.UserName,
                 user.IsEnabled,
+                user.ApprovalStatus,
                 Roles = db.UserRoles.Where(link => link.UserId == user.Id)
                     .Join(db.Roles, link => link.RoleId, role => role.Id, (_, role) => role.Name!).ToList(),
                 Branches = db.UserBranches.Where(link => link.UserId == user.Id).Select(link => link.BranchId).ToList()
             })
             .ToPageAsync(page, pageSize, cancellationToken);
         return new PageResponse<ManagedUserResponse>(
-            accounts.Items.Select(user => new ManagedUserResponse(user.Id, user.Email!, user.DisplayName, user.UserName!, user.Roles.Order().ToArray(), user.IsEnabled, user.Branches.Order().ToArray())).ToArray(),
+            accounts.Items.Select(user => new ManagedUserResponse(user.Id, user.Email!, user.DisplayName, user.UserName!, user.Roles.Order().ToArray(), user.IsEnabled, user.Branches.Order().ToArray(), user.ApprovalStatus)).ToArray(),
             accounts.Page, accounts.PageSize, accounts.Total);
     }
 

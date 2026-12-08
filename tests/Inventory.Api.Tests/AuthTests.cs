@@ -26,16 +26,13 @@ public sealed class AuthTests(ApiFixture api)
 
         Assert.Equal(["User"], registered.Roles);
         await (await client.PostAsJsonAsync("/api/auth/login", new { identifier = userName, password = ApiFixture.Password }))
-            .AssertProblemAsync(HttpStatusCode.Forbidden, "Confirme su correo antes de ingresar. Revise su bandeja de entrada o pida un enlace nuevo.");
+            .AssertProblemAsync(HttpStatusCode.Forbidden, "Su solicitud está pendiente de aprobación por administración.");
 
-        var mail = api.Factory.Outbox.LastTo($"{userName}@example.test");
-        Assert.DoesNotContain(ApiFixture.Password, mail.TextBody);
-        var link = new Uri(mail.TextBody.Split('\n').Single(line => line.StartsWith("http://localhost:3000/confirmar?", StringComparison.Ordinal)));
-        var query = System.Web.HttpUtility.ParseQueryString(link.Query);
-        Assert.Equal(registered.Id.ToString(), query["usuario"]);
-        await (await client.PostAsJsonAsync("/api/auth/confirm-email", new { userId = registered.Id, code = query["codigo"] + "x" }))
-            .AssertProblemAsync(HttpStatusCode.BadRequest, "El enlace de confirmación no es válido o venció. Pida uno nuevo.");
-        await (await client.PostAsJsonAsync("/api/auth/confirm-email", new { userId = registered.Id, code = query["codigo"] })).AssertStatusAsync(HttpStatusCode.NoContent);
+        var manager = await api.ClientForAsync("Manager");
+        await (await client.PutAsync($"/api/users/{registered.Id}/approval/true", null)).AssertStatusAsync(HttpStatusCode.Unauthorized);
+        await (await manager.PutAsync($"/api/users/{registered.Id}/approval/true", null)).AssertStatusAsync(HttpStatusCode.Conflict);
+        await (await manager.PutAsJsonAsync($"/api/users/{registered.Id}", new { displayName = "Persona Registrada", userName, email = $"{userName}@example.test", roles = new[] { "User" }, branchIds = new[] { 1 } })).AssertStatusAsync(HttpStatusCode.NoContent);
+        await (await manager.PutAsync($"/api/users/{registered.Id}/approval/true", null)).AssertStatusAsync(HttpStatusCode.NoContent);
 
         foreach (var identifier in new[] { userName.ToUpperInvariant(), $"{userName}@EXAMPLE.test" })
         {
@@ -53,21 +50,17 @@ public sealed class AuthTests(ApiFixture api)
     }
 
     [Fact]
-    public async Task ResendConfirmation_OnlyMailsPendingAccountsAndHidesWhetherTheyExist()
+    public async Task RejectRegistration_PreventsLoginAndReactivation()
     {
         var userName = ApiFixture.Unique("reenvio");
         var client = api.Factory.CreateClient();
-        await (await client.PostAsJsonAsync("/api/auth/register", new { displayName = "Pendiente", userName, email = $"{userName}@example.test", password = ApiFixture.Password }))
-            .AssertStatusAsync(HttpStatusCode.Created);
-        var first = api.Factory.Outbox.LastTo($"{userName}@example.test");
-
-        await (await client.PostAsJsonAsync("/api/auth/resend-confirmation", new { email = $"{userName}@example.test" })).AssertStatusAsync(HttpStatusCode.Accepted);
-        Assert.NotSame(first, api.Factory.Outbox.LastTo($"{userName}@example.test"));
-        await (await client.PostAsJsonAsync("/api/auth/resend-confirmation", new { email = "nadie@example.test" })).AssertStatusAsync(HttpStatusCode.Accepted);
-
-        var confirmed = await api.CreateUserAsync();
-        await (await client.PostAsJsonAsync("/api/auth/resend-confirmation", new { email = confirmed.Email })).AssertStatusAsync(HttpStatusCode.Accepted);
-        Assert.Throws<InvalidOperationException>(() => api.Factory.Outbox.LastTo(confirmed.Email));
+        var registered = await (await client.PostAsJsonAsync("/api/auth/register", new { displayName = "Pendiente", userName, email = $"{userName}@example.test", password = ApiFixture.Password }))
+            .ReadAsync<UserResponse>(HttpStatusCode.Created);
+        var manager = await api.ClientForAsync("Manager");
+        await (await manager.PutAsync($"/api/users/{registered.Id}/approval/false", null)).AssertStatusAsync(HttpStatusCode.NoContent);
+        await (await manager.PutAsJsonAsync($"/api/users/{registered.Id}/status", new { isEnabled = true })).AssertStatusAsync(HttpStatusCode.Conflict);
+        await (await manager.PutAsync($"/api/users/{registered.Id}/approval/true", null)).AssertStatusAsync(HttpStatusCode.Conflict);
+        await (await client.PostAsJsonAsync("/api/auth/login", new { identifier = userName, password = ApiFixture.Password })).AssertStatusAsync(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
