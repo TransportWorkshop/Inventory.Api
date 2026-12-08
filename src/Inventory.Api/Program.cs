@@ -3,6 +3,7 @@ using Inventory.Api;
 using Inventory.Api.Auth;
 using Inventory.Services;
 using Inventory.Services.Accounts;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.Extensions.Options;
@@ -59,6 +60,13 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddInventoryServices(connectionString);
 builder.Services.AddInventoryAuthentication(builder.Configuration);
 builder.Services.AddInventoryRateLimits(builder.Configuration);
+builder.Services.AddInventoryEmail();
+if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
+{
+    builder.Services.AddDataProtection()
+        .SetApplicationName("Inventory.Api")
+        .PersistKeysToFileSystem(new DirectoryInfo(Path.GetFullPath(keysPath, builder.Environment.ContentRootPath)));
+}
 builder.Services.AddOptions<BootstrapAdminOptions>().Bind(builder.Configuration.GetSection(BootstrapAdminOptions.SectionName)).ValidateDataAnnotations();
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
@@ -78,6 +86,7 @@ app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseBranchContext();
 
 app.MapOpenApi();
 app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "Inventory.Api"));

@@ -25,6 +25,18 @@ public sealed class AuthTests(ApiFixture api)
         })).ReadAsync<UserResponse>(HttpStatusCode.Created);
 
         Assert.Equal(["User"], registered.Roles);
+        await (await client.PostAsJsonAsync("/api/auth/login", new { identifier = userName, password = ApiFixture.Password }))
+            .AssertProblemAsync(HttpStatusCode.Forbidden, "Confirme su correo antes de ingresar. Revise su bandeja de entrada o pida un enlace nuevo.");
+
+        var mail = api.Factory.Outbox.LastTo($"{userName}@example.test");
+        Assert.DoesNotContain(ApiFixture.Password, mail.TextBody);
+        var link = new Uri(mail.TextBody.Split('\n').Single(line => line.StartsWith("http://localhost:3000/confirmar?", StringComparison.Ordinal)));
+        var query = System.Web.HttpUtility.ParseQueryString(link.Query);
+        Assert.Equal(registered.Id.ToString(), query["usuario"]);
+        await (await client.PostAsJsonAsync("/api/auth/confirm-email", new { userId = registered.Id, code = query["codigo"] + "x" }))
+            .AssertProblemAsync(HttpStatusCode.BadRequest, "El enlace de confirmación no es válido o venció. Pida uno nuevo.");
+        await (await client.PostAsJsonAsync("/api/auth/confirm-email", new { userId = registered.Id, code = query["codigo"] })).AssertStatusAsync(HttpStatusCode.NoContent);
+
         foreach (var identifier in new[] { userName.ToUpperInvariant(), $"{userName}@EXAMPLE.test" })
         {
             var login = await (await client.PostAsJsonAsync("/api/auth/login", new { identifier, password = ApiFixture.Password }))
@@ -38,6 +50,24 @@ public sealed class AuthTests(ApiFixture api)
         var body = await raw.Content.ReadAsStringAsync();
         Assert.DoesNotContain("passwordHash", body, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("securityStamp", body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ResendConfirmation_OnlyMailsPendingAccountsAndHidesWhetherTheyExist()
+    {
+        var userName = ApiFixture.Unique("reenvio");
+        var client = api.Factory.CreateClient();
+        await (await client.PostAsJsonAsync("/api/auth/register", new { displayName = "Pendiente", userName, email = $"{userName}@example.test", password = ApiFixture.Password }))
+            .AssertStatusAsync(HttpStatusCode.Created);
+        var first = api.Factory.Outbox.LastTo($"{userName}@example.test");
+
+        await (await client.PostAsJsonAsync("/api/auth/resend-confirmation", new { email = $"{userName}@example.test" })).AssertStatusAsync(HttpStatusCode.Accepted);
+        Assert.NotSame(first, api.Factory.Outbox.LastTo($"{userName}@example.test"));
+        await (await client.PostAsJsonAsync("/api/auth/resend-confirmation", new { email = "nadie@example.test" })).AssertStatusAsync(HttpStatusCode.Accepted);
+
+        var confirmed = await api.CreateUserAsync();
+        await (await client.PostAsJsonAsync("/api/auth/resend-confirmation", new { email = confirmed.Email })).AssertStatusAsync(HttpStatusCode.Accepted);
+        Assert.Throws<InvalidOperationException>(() => api.Factory.Outbox.LastTo(confirmed.Email));
     }
 
     [Fact]

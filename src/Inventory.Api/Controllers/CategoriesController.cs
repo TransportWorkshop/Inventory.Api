@@ -27,7 +27,7 @@ public sealed class CategoriesController(ICategoryService categories) : ApiContr
         await categories.FindAsync(id, cancellationToken) is { } category ? Ok(category) : NotFoundProblem("Categoría no encontrada");
 
     [HttpPost]
-    [Authorize(Policy = AuthSetup.AdministratorPolicy)]
+    [Authorize(Policy = AuthSetup.CatalogPolicy)]
     [ProducesResponseType<CategoryResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -39,7 +39,7 @@ public sealed class CategoriesController(ICategoryService categories) : ApiContr
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Policy = AuthSetup.AdministratorPolicy)]
+    [Authorize(Policy = AuthSetup.CatalogPolicy)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -49,7 +49,7 @@ public sealed class CategoriesController(ICategoryService categories) : ApiContr
         FromResult(await categories.UpdateAsync(id, request, cancellationToken));
 
     [HttpPut("{id:int}/status")]
-    [Authorize(Policy = AuthSetup.AdministratorPolicy)]
+    [Authorize(Policy = AuthSetup.CatalogPolicy)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]

@@ -9,12 +9,12 @@ El frontend está en el repositorio independiente **Inventory.Web**. La coordina
 | Proyecto | Responsabilidad |
 |---|---|
 | `src/Inventory.Entities` | Entidades (`Part`, `Category`, `Vehicle`, `WorkOrder`, `StockMovement`, `AppUser`, `AppRole`) y contratos DTO con validaciones en español. |
-| `src/Inventory.Data` | `InventoryDbContext` (EF Core + Identity), índices, restricciones, colaciones y migraciones. |
-| `src/Inventory.Services` | Reglas de negocio detrás de interfaces (`IPartService`, `IStockService`, etc.), registradas en `AddInventoryServices`. |
+| `src/Inventory.Data` | `InventoryDbContext` (EF Core + Identity), índices, restricciones, colaciones, migraciones y repositorios con interfaz (`ICategoryRepository`, `IPartRepository`, `IVehicleRepository`, `IWorkOrderRepository`, `IStockMovementRepository`, `IAccountRepository`, `IDatabaseRepository`). |
+| `src/Inventory.Services` | Reglas de negocio detrás de interfaces (`IPartService`, `IStockService`, etc.). Usan solo repositorios. Todo se registra por constructor en `AddInventoryServices`, llamado desde `Program.cs`. |
 | `src/Inventory.Api` | Controladores, JWT, Swagger, CORS, límites de intentos y ProblemDetails. |
 | `tests/Inventory.Api.Tests` | Pruebas de integración con `WebApplicationFactory` contra SQL Server real. |
 
-Dependencias: Api → Services → Data → Entities. Los controladores no acceden al `DbContext`. El `DbContext` de EF Core cumple el papel de repositorio y unidad de trabajo; no se agregó una capa de repositorios genéricos encima.
+Dependencias: Api → Services → Data → Entities. Los controladores usan servicios y los servicios usan repositorios; ninguno recibe el `DbContext`. Los repositorios son específicos por agregado, no genéricos, y comparten el `DbContext` del request: una transacción abierta con `IDatabaseRepository` cubre a todos, lo que mantiene atómicos el cambio de stock y su movimiento.
 
 Reglas de datos aplicadas en la base:
 
@@ -75,17 +75,24 @@ dotnet user-secrets set "ConnectionStrings:Inventory" "<cadena de conexión>" --
 | Clave | Dónde | Descripción |
 |---|---|---|
 | `ConnectionStrings:Inventory` | Development: `appsettings.Development.json`; despliegue: variable `ConnectionStrings__Inventory` | Obligatoria. La API no arranca sin ella. |
-| `Jwt:Key` | user-secrets o variable `Jwt__Key` | Obligatoria, al menos 32 bytes. Nunca en Git. |
+| `Jwt:Key` | user-secrets o variable `Jwt__Key` | Obligatoria, al menos 32 bytes. En `appsettings.json` figura vacía solo como referencia del nombre; el valor nunca va en Git. |
 | `Jwt:Issuer`, `Jwt:Audience` | `appsettings.json` | `Inventory.Api` e `Inventory.Web`. Se validan en cada solicitud. |
 | `Jwt:DurationMinutes` | `appsettings.json` | Vigencia del token, 30 minutos. |
 | `Cors:AllowedOrigins` | `appsettings.*.json` o `Cors__AllowedOrigins__0` | Orígenes del navegador permitidos. En desarrollo, `http://localhost:3000`. |
 | `RateLimiting:AuthenticationPermitLimit` | `appsettings.json` | Intentos por minuto y por IP en registro y login. 10 por defecto. |
 | `BootstrapAdmin:*` | user-secrets o variables de entorno | Solo para `--initialize-admin`. |
+| `AccountEmail:FrontendUrl` | `appsettings.*.json` o `AccountEmail__FrontendUrl` | Obligatoria. Base del enlace de confirmación (`{FrontendUrl}/confirmar?usuario=…&codigo=…`). En desarrollo, `http://localhost:3000`. |
+| `Email:From` | `appsettings.*.json` o `Email__From` | Obligatoria. Remitente de los correos. |
+| `Email:PickupDirectory` | `appsettings.Development.json` | En desarrollo los correos no se envían: quedan como archivos `.eml` en `artifacts/mail`. |
+| `Email:Host`, `Email:Port`, `Email:EnableSsl`, `Email:UserName`, `Email:Password` | user-secrets o variables `Email__*` | SMTP real cuando no hay `PickupDirectory`. Puerto 587 y SSL por defecto. La contraseña nunca va en Git. |
+| `DataProtection:KeysPath` | Variable `DataProtection__KeysPath` en despliegue | Opcional. Carpeta donde se guardan las claves de Data Protection; sin ella los enlaces de confirmación pendientes dejan de servir al reiniciar en hostings que no cargan el perfil del usuario. |
 
 ## Migraciones
 
 - Las migraciones están en `src/Inventory.Data/Migrations`. La inicial es `InitialCreate`: tablas de Identity, catálogo, flota, movimientos, índices, restricciones y los roles `Administrator` y `User`.
 - La API no aplica migraciones al iniciar. `/api/ready` responde 503 si hay migraciones pendientes.
+- `OrganizationAuditAndClients` agrega empresas, locales, acceso de usuarios por local, clientes, auditoría, los roles `Manager`, `StoreKeeper`, `WorkshopChief` y `Mechanic`, y el cierre de órdenes (`ClosedById`, `ClosedAt`). Asigna los repuestos y vehículos existentes al "Local inicial" de la "Empresa inicial" y da acceso a ese local a todas las cuentas existentes.
+- `WorkOrderStartedBy` agrega `StartedById` y `StartedAt` a las órdenes y los completa desde la auditoría para las órdenes ya iniciadas.
 - Crear una migración nueva:
 
   ```powershell
@@ -122,7 +129,10 @@ El sistema no permite quedarse sin administradores: un administrador no puede qu
 
 ## Autenticación
 
-- `POST /api/auth/register` con `{ displayName, userName, email, password }`. Contraseña de 12 a 256 caracteres. Responde 201 con `UserResponse`. El rol lo asigna el servidor.
+- `POST /api/auth/register` con `{ displayName, userName, email, password }`. Contraseña de 12 a 256 caracteres. Responde 201 con `UserResponse`. El rol lo asigna el servidor. La cuenta queda sin confirmar y se envía un correo con el enlace de confirmación, que vence en 24 horas.
+- `POST /api/auth/confirm-email` con `{ userId, code }`: 204 si el código es válido; 400 "El enlace de confirmación no es válido o venció. Pida uno nuevo." si no.
+- `POST /api/auth/resend-confirmation` con `{ email }`: siempre 202, exista o no la cuenta. Solo envía si la cuenta está habilitada y sin confirmar.
+- Login de una cuenta sin confirmar, con la contraseña correcta: 403 "Confirme su correo antes de ingresar…". Las cuentas que crea un administrador o gerente quedan confirmadas. La migración `ConfirmExistingAccounts` marcó como confirmadas las cuentas que ya existían.
 - `POST /api/auth/login` con `{ identifier, password }`, donde `identifier` es correo o nombre de usuario. Responde `{ accessToken, tokenType: "Bearer", expiresAt, user }`.
 - `GET /api/auth/me` con `Authorization: Bearer <token>` devuelve el usuario actual con sus roles.
 - Credenciales incorrectas, cuenta inexistente o deshabilitada: siempre 401 "Credenciales incorrectas". Tras 5 intentos fallidos la cuenta se bloquea 5 minutos.
@@ -132,13 +142,30 @@ El sistema no permite quedarse sin administradores: un administrador no puede qu
 
 ## Permisos
 
-| Recurso | Usuario autenticado (`User`) | Administrador |
-|---|---|---|
-| Dashboard, consulta de repuestos, categorías, vehículos, órdenes y movimientos | Sí | Sí |
-| Alta y edición de catálogo, vehículos y órdenes; movimientos y reversiones | No (403) | Sí |
-| Usuarios y roles | No (403) | Sí |
+Políticas en `AuthSetup`. Cualquier cuenta autenticada consulta los datos de su local activo.
 
-Sin token o con token inválido: 401.
+| Acción | Roles |
+|---|---|
+| Repuestos, categorías, entradas, ajustes y reversiones (`Catalog`) | `Administrator`, `Manager`, `StoreKeeper` |
+| Salidas a órdenes (`StockExit`) | `Catalog` más `WorkshopChief` y `Mechanic`. El mecánico solo registra salidas en órdenes que él pasó a En curso (403 en otro caso). |
+| Vehículos, órdenes, cierre de órdenes y clientes (`Fleet`) | `Administrator`, `Manager`, `WorkshopChief` |
+| Pasar una orden a En curso (`WorkProgress`) | `Fleet` más `Mechanic` |
+| Auditoría, usuarios y consulta de roles y empresas (`Management`) | `Administrator`, `Manager`. El gerente no asigna los roles `Administrator` ni `Manager` ni modifica esas cuentas (403). |
+| Alta y edición de roles, empresas y locales (`Administrator`) | `Administrator` |
+
+Sin token o con token inválido: 401. Sin el rol: 403.
+
+## Empresas y locales
+
+- Cada local tiene su propio catálogo de repuestos, stock, vehículos y órdenes. Los filtros globales de `InventoryDbContext` aplican el local activo de la petición; si no hay local, no devuelven nada.
+- El local activo sale del encabezado `X-Branch-Id`. El middleware `UseBranchContext` lo valida contra los locales de la cuenta: administradores y gerentes acceden a todos los habilitados, el resto a los asignados en `UserBranches`. Si falta o no corresponde, usa el primero accesible.
+- Un registro de otro local responde 404. Categorías y clientes son compartidos entre locales.
+- Las cuentas creadas desde el registro público no tienen local hasta que un administrador se lo asigne.
+
+## Auditoría
+
+- `AuditEntries` registra quién, cuándo, qué acción y sobre qué registro, con un resumen sin contraseñas. Se escribe desde los servicios.
+- Cubre usuarios (alta, edición, habilitación, contraseña), roles, repuestos (alta, edición, eliminación), categorías, vehículos, órdenes (alta, edición, cambio de estado), clientes, empresas y locales. Los movimientos de stock conservan su propio historial.
 
 ## Endpoints
 
@@ -159,16 +186,24 @@ Los listados aceptan `page` (desde 1) y `pageSize` (1 a 100, 20 por defecto) y d
 | `POST /api/parts/{id}/movements` | `{ type, quantity, reason, workOrderId }`. |
 | `GET /api/movements?partId&type&workOrderId` | Historial, del más reciente al más antiguo. |
 | `POST /api/movements/{id}/reversal` | `{ reason }`. Registra el movimiento compensatorio. |
-| `GET /api/vehicles?search&isEnabled`, `GET /api/vehicles/{id}` | Vehículos. |
-| `POST /api/vehicles`, `PUT /api/vehicles/{id}` | `{ plate, internalNumber, brand, model, isEnabled }`. Patente única. |
-| `GET /api/work-orders?vehicleId&status`, `GET /api/work-orders/{id}` | Órdenes. |
+| `GET /api/vehicles?search&isEnabled&clientId`, `GET /api/vehicles/{id}` | Vehículos, con `clientId` y `clientName`. |
+| `POST /api/vehicles`, `PUT /api/vehicles/{id}` | `{ plate, internalNumber, brand, model, isEnabled, clientId }`. Patente única; sin `clientId` es flota propia. |
+| `GET /api/work-orders?vehicleId&clientId&status`, `GET /api/work-orders/{id}` | Órdenes, con `closedByName`, `closedAt` y `clientName`. |
 | `POST /api/work-orders` | `{ vehicleId, description }`. El vehículo debe estar habilitado. |
 | `PUT /api/work-orders/{id}` | `{ description }`. No se modifica una orden cerrada. |
 | `PUT /api/work-orders/{id}/status` | `{ status }`. Transiciones: `Open` → `InProgress` → `Closed`. |
 | `GET /api/dashboard` | `{ partCount, lowStockParts, recentMovements, openOrders, inProgressOrders }`. |
-| `GET/POST /api/users`, `GET/PUT /api/users/{id}` | Gestión de cuentas (administrador). |
+| `GET/POST /api/users`, `GET/PUT /api/users/{id}` | Gestión de cuentas (administrador y gerente; el gerente no toca cuentas ni roles de administrador o gerente). |
 | `PUT /api/users/{id}/status`, `PUT /api/users/{id}/password` | Habilitar o deshabilitar y cambiar contraseña. |
-| `GET/POST /api/roles`, `GET/PUT /api/roles/{id}` | Gestión de roles (administrador). |
+| `GET/POST /api/roles`, `GET/PUT /api/roles/{id}` | Consulta de roles (administrador y gerente); alta y edición solo administrador. |
+| `GET /api/branches/mine` | `{ activeBranchId, branches }` de la cuenta actual. |
+| `GET/POST /api/companies`, `PUT /api/companies/{id}` | Empresas con sus locales: consulta administrador y gerente; alta y edición solo administrador. |
+| `POST /api/companies/{id}/branches`, `PUT /api/branches/{id}` | `{ name, address, isEnabled }` (administrador). |
+| `GET /api/clients?search&isEnabled`, `GET /api/clients/{id}` | Clientes de servicios a terceros. |
+| `POST /api/clients`, `PUT /api/clients/{id}` | `{ name, taxId, contact, isEnabled }`. Nombre único. |
+| `GET /api/audit?entityType&entityId` | Auditoría, de la más reciente a la más antigua (administrador y gerente). |
+
+`POST` y `PUT` de `/api/users` aceptan además `branchIds`, y las respuestas de usuarios lo incluyen.
 
 Los enumerados se envían y reciben como texto: `MovementType` = `Entry`, `Exit`, `Adjustment`, `Reversal`; `WorkOrderStatus` = `Open`, `InProgress`, `Closed`. Los identificadores de negocio son `int`; los de usuarios y roles, `Guid`.
 
@@ -195,6 +230,15 @@ Todas las respuestas de error son ProblemDetails con `title` en español:
 | 429 | Demasiados intentos de registro o login. |
 | 503 | Base de datos no disponible. |
 
+## Datos de demostración
+
+`scripts/demo-data.mjs` carga datos ficticios a través de la API, con sus reglas y su auditoría: dos locales más en la empresa inicial y una segunda empresa, clientes, cuentas para cada rol, categorías, repuestos, compras, ajustes, vehículos, órdenes en los tres estados, salidas y devoluciones. Si la empresa "Transportes Cordillera" ya existe, no hace nada. Las fechas quedan en el momento de la carga. En la base local, las fechas de los datos de demostración se redistribuyeron después entre agosto y diciembre de 2026 con un script SQL fuera del repositorio, para que los reportes muestren varios meses.
+
+```powershell
+$env:DEMO_ADMIN_USER = '<administrador>'; $env:DEMO_ADMIN_PASSWORD = '<contraseña>'; $env:DEMO_PASSWORD = '<contraseña para las cuentas nuevas>'
+node scripts/demo-data.mjs
+```
+
 ## Pruebas
 
 ```powershell
@@ -205,18 +249,11 @@ dotnet test
 
 Las pruebas crean una base temporal `InventoryTests_<guid>` en LocalDB, aplican las migraciones y la eliminan al terminar. Para otra instancia, definir la variable `INVENTORY_TEST_SQLSERVER` con una cadena de conexión a un servidor de pruebas; el nombre de la base lo genera la prueba.
 
-Cubren registro y login, JWT, 401 y 403, usuarios y protección del último administrador, catálogo, vehículos y órdenes, movimientos, reversiones, concurrencia de salidas y reversiones simultáneas, dashboard, Swagger y salud.
+Cubren registro y login, JWT, 401 y 403, usuarios y protección del último administrador, catálogo, vehículos y órdenes, movimientos, reversiones, concurrencia de salidas y reversiones simultáneas, dashboard, Swagger, salud, aislamiento por local, matriz de roles, auditoría y clientes.
 
 ## Despliegue
 
-Preparado, no ejecutado. No se creó ningún servicio ni se activó facturación.
-
-1. Elegir una instancia de SQL Server administrada (por ejemplo, Azure SQL) y un hosting para .NET 10 con decisión y autorización del líder técnico.
-2. Configurar en el hosting, como variables de entorno: `ASPNETCORE_ENVIRONMENT=Production`, `ConnectionStrings__Inventory`, `Jwt__Key` (nueva, aleatoria) y `Cors__AllowedOrigins__0` con la URL del frontend.
-3. Generar el script idempotente de migraciones, revisarlo y aplicarlo.
-4. Publicar con `dotnet publish src/Inventory.Api -c Release -o artifacts/publish`.
-5. Ejecutar una vez `--initialize-admin` con variables `BootstrapAdmin__*` y eliminarlas.
-6. Verificar `/api/ready`, el login y el frontend contra la URL pública. Servir siempre por HTTPS.
+Preparado, no ejecutado. La guía completa para MonsterASP (API y SQL Server) y Vercel (frontend) está en [`docs/DESPLIEGUE_MONSTERASP_VERCEL.md`](docs/DESPLIEGUE_MONSTERASP_VERCEL.md). Cubre compatibilidad de planes, variables de entorno, HTTPS, JWT, CORS, correo, claves de Data Protection (`DataProtection:KeysPath`), migraciones, publicación, controles posteriores y el traslado de los datos de prueba con `scripts/transfer/`.
 
 ## Datos de la versión con MongoDB
 

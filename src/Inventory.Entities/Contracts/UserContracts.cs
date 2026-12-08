@@ -6,8 +6,11 @@ public class UserDetailsRequest : AccountRequest
 {
     [Required(ErrorMessage = "Asigne al menos un rol.")]
     [MinLength(1, ErrorMessage = "Asigne al menos un rol.")]
-    [MaxLength(5, ErrorMessage = "No se pueden asignar más de 5 roles.")]
+    [MaxLength(6, ErrorMessage = "No se pueden asignar más de 6 roles.")]
     public string[] Roles { get; init; } = [];
+
+    [MaxLength(100, ErrorMessage = "No se pueden asignar más de 100 locales.")]
+    public int[] BranchIds { get; init; } = [];
 }
 
 public sealed class CreateUserRequest : UserDetailsRequest
@@ -24,7 +27,8 @@ public sealed class ChangePasswordRequest
     public string Password { get; init; } = string.Empty;
 }
 
-public sealed record ManagedUserResponse(Guid Id, string Email, string DisplayName, string UserName, IReadOnlyList<string> Roles, bool IsEnabled);
+public sealed record ManagedUserResponse(Guid Id, string Email, string DisplayName, string UserName, IReadOnlyList<string> Roles, bool IsEnabled,
+    IReadOnlyList<int> BranchIds);
 
 public sealed class CreateRoleRequest
 {

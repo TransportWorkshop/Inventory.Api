@@ -8,23 +8,26 @@ Construir un sistema web para gestionar el inventario de repuestos de un taller 
 
 ## Adaptación a la consigna del proyecto final
 
-La consigna requiere Next.js con TypeScript y Tailwind; una API .NET por capas con EF Core, migraciones, Identity y JWT; SQL Server o PostgreSQL; y una aplicación desplegada. El líder eligió SQL Server. La versión con Vite y MongoDB fue reemplazada en las ramas `feature/sqlserver-nextjs` (API) y `feature/nextjs` (Web), todavía sin commits.
+La consigna requiere Next.js con TypeScript y Tailwind; una API .NET por capas con EF Core, migraciones, Identity y JWT; SQL Server o PostgreSQL; y una aplicación desplegada. El líder eligió SQL Server. La versión con Vite y MongoDB fue reemplazada. La migración está integrada en `main` de ambos repositorios (PR #2 de la API y PR #4 de la Web, que incluye el trabajo de Jonathan) y la CI de `main` está en verde en los dos.
 
 - [x] Líder: elegir SQL Server.
 - [x] Backend: solución por capas (Entities, Data, Services, Api) con EF Core, Identity, JWT y migración inicial.
 - [x] Backend: autenticación, usuarios y roles, catálogo, flota, movimientos transaccionales y dashboard, con pruebas contra SQL Server.
 - [x] Frontend: Next.js App Router con registro y login por Server Actions, cookie httpOnly, rutas protegidas y pantallas de todos los módulos.
 - [x] Equipo: integración local verificada de punta a punta.
+- [x] Líder: integrar la migración en `main` mediante PR, con CI en verde.
+- [x] Frontend: panel `/admin` de usuarios y roles para administradores (cambio local, pendiente de PR).
 - [ ] Líder: revisar contratos, permisos y reglas listados abajo.
-- [ ] Líder: revisar los cambios, crear commits y PR.
-- [ ] Líder: decidir y autorizar los servicios de despliegue; luego publicar.
+- [ ] Líder: decidir y autorizar los servicios de despliegue; luego publicar (obligatorio para aprobar).
 - [ ] Líder: registrar avances, verificar fechas de entrega y coordinar la demostración.
 
 No se migraron datos de MongoDB; la estrategia está en el README. No se crearon servicios de despliegue.
 
 ## Avance actual
 
-Implementado y probado en local: registro, login con correo o usuario, `/api/auth/me`, gestión administrativa de usuarios y roles con protección del último administrador, categorías, repuestos, vehículos, órdenes de trabajo, entradas, salidas, ajustes, reversiones, historial, alertas de stock mínimo y dashboard. El frontend consume la API real desde el servidor de Next.js.
+Implementado y probado en local: registro, login con correo o usuario, `/api/auth/me`, gestión administrativa de usuarios y roles con protección del último administrador, categorías, repuestos, vehículos, órdenes de trabajo, entradas, salidas, ajustes, reversiones, historial, alertas de stock mínimo y dashboard. El frontend consume la API real desde el servidor de Next.js e incluye el panel `/admin` de usuarios y roles.
+
+Sin pantalla en el frontend, aunque la API lo permite: editar o deshabilitar vehículos, renombrar categorías y editar la descripción de una orden. No es requisito de la consigna.
 
 Pendiente de revisión del líder:
 
@@ -32,8 +35,7 @@ Pendiente de revisión del líder:
 - Registro público con rol `User`, contraseña mínima de 12 caracteres y JWT de 30 minutos sin renovación.
 - El registro responde 409 si el correo o el usuario ya existen, lo que revela que la cuenta existe; el login no lo revela.
 - El límite de intentos se aplica por IP; detrás del servidor de Next.js todas las solicitudes llegan desde la misma IP.
-- El frontend todavía no tiene pantallas de gestión de usuarios y roles; esa gestión se hace por API o Swagger.
-- La CI de la API usa LocalDB en `windows-2025`; no se ejecutó en GitHub.
+- Un rol nuevo creado desde `/admin/roles` solo da acceso de consulta: los permisos dependen únicamente del rol `Administrator`. Si se quieren roles intermedios (por ejemplo, pañolero que registra movimientos sin administrar usuarios), hay que definir la matriz y cambiar las políticas de la API.
 
 ### Cambios de contrato respecto de la versión MongoDB
 
@@ -45,6 +47,31 @@ Pendiente de revisión del líder:
 - Nuevo `DELETE /api/parts/{id}`, solo sin movimientos.
 - Se quitó `admin-check`.
 - `/api/ready` comprueba conexión y migraciones pendientes.
+
+## Cumplimiento de la consigna
+
+| Requisito | Estado |
+|---|---|
+| API ASP.NET Core con controllers y CRUD completo de la entidad principal (repuestos) con 200, 201, 204, 400, 401 y 404 | Cumple |
+| Solución N-Tier (Api, Services, Data, Entities); controllers sin `DbContext` | Cumple |
+| Entidades EF Core code-first con relaciones, largos máximos y migraciones | Cumple |
+| DTOs de entrada y salida, sin exponer entidades ni hashes | Cumple |
+| Identity + JWT, `[Authorize]` y endpoint del usuario actual (`/api/auth/me`) | Cumple |
+| DI de servicios y repositorios con interfaz, inyectados por constructor | Cumple (repositorios por agregado en `Inventory.Data/Repositories`) |
+| Validación con Data Annotations y errores sin stack traces | Cumple (ProblemDetails en español) |
+| CORS, Swagger y configuración sin secretos con ejemplo de nombres | Cumple (`appsettings.json` lista las claves vacías) |
+| Next.js App Router, TypeScript, Tailwind, responsive | Cumple |
+| Layout con navbar y footer, `Link`, `not-found.tsx` y `loading.tsx` | Cumple |
+| Listado desde Server Component y detalle `[id]` | Cumple (`/repuestos`, `/repuestos/[id]`) |
+| Registro y login con Server Actions, `useActionState` y errores accesibles | Cumple |
+| JWT en cookie httpOnly, header `Authorization` y cierre de sesión | Cumple |
+| Ruta protegida que redirige a `/login` | Cumple (`proxy.ts` responde 307 sin cookie) |
+| Formulario de alta y edición con validación e `isPending` | Cumple |
+| Estado global | Cumple (`SessionProvider`, usuario logueado) |
+| Componente interactivo con `useState` | Cumple (menú móvil, alternancia de formularios de reversión) |
+| `.env.example` con nombres | Cumple |
+| Deploy de front y back | **Pendiente**: requiere crear servicios con autorización del líder |
+| Extras | Filtros por `searchParams`, panel `/admin` con roles de Identity, pruebas xUnit, paginación y filtros en la API, ProblemDetails global |
 
 ## Mejora posterior: revisión de PDF con IA
 
@@ -175,7 +202,7 @@ Secuencia flexible, no fechas límite. BE y FE implementan API y pantallas respe
 
 - **BE**: gestión de usuarios, roles y categorías con nombre único implementada; pruebas e integración del frontend pendientes de revisión conjunta.
 - **Líder**: definir roles de negocio y matriz de permisos; revisar la política conservadora de administradores.
-- **FE**: integrar usuarios y roles y crear pantallas de categorías; mostrar acciones según el rol.
+- **FE**: panel `/admin` de usuarios y roles y pantallas de categorías implementados; acciones visibles según el rol.
 - **Dependencias**: autenticación y contratos aprobados.
 - **Verificación**: respuestas 403 para accesos no autorizados e integración local.
 
@@ -247,7 +274,14 @@ Los integrantes se asignan cuando estén definidos. Formato: `- [ ] J<n> <tarea>
 | 2026-12-03 | BE | Base de autenticación; restore correcto, Release sin advertencias y 40/40 pruebas con MongoDB local, sin omisiones. Comando de administrador y flujo HTTP/Swagger verificados con datos temporales eliminados. | Revisión del líder e integración FE pendientes; sin commits ni pushes. |
 | 2026-12-04 | BE | Usuarios protegidos, setup JWT no destructivo, recuperación automática de Mongo standalone, reinicio de API y Swagger Authorize verificados. Restore correcto, Release sin advertencias y 51/51 pruebas con replica set local. | Atlas sin credenciales de prueba; contrato y roles pendientes de revisión del líder. |
 | 2026-12-04 | BE | Categorías, repuestos, vehículos, órdenes, inventario transaccional y dashboard implementados sobre MongoDB. | Reemplazado el mismo día por la versión SQL Server. |
-| 2026-12-04 | Líder | Migración a SQL Server (EF Core, Identity, JWT) y a Next.js. Release sin advertencias y 45/45 pruebas contra LocalDB; typecheck, lint y build del frontend correctos; recorrido completo verificado en navegador. MongoDB intacto; datos no migrados. | Revisión de contratos y permisos, commits, PR y despliegue pendientes. CI no ejecutada en GitHub. |
+| 2026-12-04 | Líder | Migración a SQL Server (EF Core, Identity, JWT) y a Next.js. Release sin advertencias y 45/45 pruebas contra LocalDB; typecheck, lint y build del frontend correctos; recorrido completo verificado en navegador. MongoDB intacto; datos no migrados. | Integrado en `main` el 2026-12-05 (PR #2 API, PR #4 Web) con CI en verde. |
+| 2026-12-05 | Líder | Panel `/admin` de usuarios y roles, redirección 307 con `proxy.ts`, cabecera sin desbordes y ejemplo de `Jwt:Key` en `appsettings.json`. Release sin advertencias y 45/45 pruebas; typecheck, lint y build correctos; permisos de administrador y usuario básico verificados en navegador y API. | Sin commits; despliegue pendiente. |
+| 2026-12-05 | Líder | Capa de repositorios con interfaz en `Inventory.Data`; los servicios ya no usan el `DbContext`. Release sin advertencias y 47/47 pruebas (2 nuevas de arquitectura). | Sin commits; despliegue pendiente. |
+| 2026-12-07 | FE | Historial por vehículo, repuestos usados por orden (salidas menos reversiones), filtros y CSV completo de movimientos, detalle y búsqueda de categorías, gráficos del panel con datos reales y errores de la API junto a cada campo en usuarios y roles. Sin cambios de contratos. Typecheck, lint y build correctos. | Auditoría, gestiones, empresas, locales y servicios a terceros quedan como propuesta en `docs/PROPUESTA_GESTIONES_AUDITORIA_SERVICIOS.md`, pendiente de revisión. Sin commits. |
+| 2026-12-07 | API y FE | Empresas y locales con catálogo, stock, vehículos y órdenes por local; roles Gerente, Encargado de pañol, Jefe de taller y Mecánico con políticas por acción; auditoría; clientes de servicios a terceros; cierre de órdenes con usuario y fecha. Migración `OrganizationAuditAndClients` aplicada a la base local. 52 pruebas de API, typecheck, lint y build correctos. | Cambia contratos y permisos: ver `docs/PROPUESTA_GESTIONES_AUDITORIA_SERVICIOS.md` para revisión. Sin commits. |
+| 2026-12-08 | API y FE | Auditoría de repuestos, categorías y vehículos; edición de vehículos y de la descripción de órdenes; el mecánico registra salidas solo en órdenes que inició (migración `WorkOrderStartedBy`); el gerente administra cuentas por debajo de su nivel; script `scripts/demo-data.mjs` con datos de demostración cargados en la base local. 54 pruebas, typecheck, lint y build correctos. | Revisión del líder técnico pendiente. Sin commits. |
+| 2026-12-08 | API y FE | Confirmación de correo en el registro (`confirm-email`, `resend-confirmation`, 403 en login sin confirmar, migración `ConfirmExistingAccounts`, envío SMTP o carpeta `artifacts/mail` en desarrollo); pantalla `/confirmar`; panel con indicadores que llevan a sus listados y sin el gráfico repetido de órdenes; menú lateral más compacto; medidor de stock en dos líneas; `apiSend` acepta respuestas sin cuerpo. Fechas de los datos de demostración redistribuidas en la base local. 55 pruebas, typecheck, lint y build correctos; flujo de registro, confirmación y reenvío probado en el navegador. | Revisión del líder técnico pendiente. Sin commits. |
+| 2026-12-08 | Líder | Rama `feature/gestiones-correo-despliegue` en ambos repositorios. Prueba nueva de aislamiento entre locales (reversiones, salidas a órdenes, órdenes y edición de otro local). Persistencia opcional de claves de Data Protection (`DataProtection:KeysPath`). Pie sin la leyenda de datos ficticios y aviso opcional `ENVIRONMENT_NOTICE`. Texto de exportación CSV con el tope de 5.000 filas. Node fijado en 24.x. Guía `docs/DESPLIEGUE_MONSTERASP_VERCEL.md` y scripts `scripts/transfer/` para el traslado saneado de datos. | Despliegue y traslado sin ejecutar: esperan autorización. Propuestas pendientes en la sección 7 de la guía. Sin commits. |
 
 ## Preparación de demostraciones
 

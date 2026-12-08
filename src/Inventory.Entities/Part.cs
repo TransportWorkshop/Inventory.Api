@@ -3,6 +3,8 @@ namespace Inventory.Entities;
 public sealed class Part
 {
     public int Id { get; set; }
+    public int BranchId { get; set; }
+    public Branch Branch { get; set; } = null!;
     public string Code { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;

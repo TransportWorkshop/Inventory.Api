@@ -10,6 +10,12 @@ public sealed class WorkOrder
     public Guid CreatedById { get; set; }
     public AppUser CreatedBy { get; set; } = null!;
     public DateTimeOffset CreatedAt { get; set; }
+    public Guid? StartedById { get; set; }
+    public AppUser? StartedBy { get; set; }
+    public DateTimeOffset? StartedAt { get; set; }
+    public Guid? ClosedById { get; set; }
+    public AppUser? ClosedBy { get; set; }
+    public DateTimeOffset? ClosedAt { get; set; }
     public int MovementCount { get; set; }
 }
 

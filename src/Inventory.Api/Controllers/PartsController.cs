@@ -1,7 +1,9 @@
 using System.ComponentModel.DataAnnotations;
 using Inventory.Api.Auth;
+using Inventory.Entities;
 using Inventory.Entities.Contracts;
 using Inventory.Services.Catalog;
+using Inventory.Services.Fleet;
 using Inventory.Services.Stock;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -11,7 +13,7 @@ namespace Inventory.Api.Controllers;
 [Route("api/parts")]
 [Authorize]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
-public sealed class PartsController(IPartService parts, IStockService stock) : ApiControllerBase
+public sealed class PartsController(IPartService parts, IStockService stock, IWorkOrderService orders) : ApiControllerBase
 {
     [HttpGet]
     [ProducesResponseType<PageResponse<PartResponse>>(StatusCodes.Status200OK)]
@@ -28,7 +30,7 @@ public sealed class PartsController(IPartService parts, IStockService stock) : A
         await parts.FindAsync(id, cancellationToken) is { } part ? Ok(part) : NotFoundProblem("Repuesto no encontrado");
 
     [HttpPost]
-    [Authorize(Policy = AuthSetup.AdministratorPolicy)]
+    [Authorize(Policy = AuthSetup.CatalogPolicy)]
     [ProducesResponseType<PartResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -40,7 +42,7 @@ public sealed class PartsController(IPartService parts, IStockService stock) : A
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Policy = AuthSetup.AdministratorPolicy)]
+    [Authorize(Policy = AuthSetup.CatalogPolicy)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -50,7 +52,7 @@ public sealed class PartsController(IPartService parts, IStockService stock) : A
         FromResult(await parts.UpdateAsync(id, request, cancellationToken));
 
     [HttpDelete("{id:int}")]
-    [Authorize(Policy = AuthSetup.AdministratorPolicy)]
+    [Authorize(Policy = AuthSetup.CatalogPolicy)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -59,7 +61,7 @@ public sealed class PartsController(IPartService parts, IStockService stock) : A
         FromResult(await parts.DeleteAsync(id, cancellationToken));
 
     [HttpPost("{id:int}/movements")]
-    [Authorize(Policy = AuthSetup.AdministratorPolicy)]
+    [Authorize(Policy = AuthSetup.StockExitPolicy)]
     [ProducesResponseType<MovementResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -67,6 +69,12 @@ public sealed class PartsController(IPartService parts, IStockService stock) : A
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<MovementResponse>> RegisterMovement(int id, MovementRequest request, CancellationToken cancellationToken)
     {
+        if (request.Type != MovementType.Exit && !User.IsInAnyRole(AuthSetup.CatalogRoles)) return Forbid();
+        if (!User.IsInAnyRole(AuthSetup.AnyOrderExitRoles) && request.WorkOrderId is { } orderId
+            && await orders.FindAsync(orderId, cancellationToken) is { } order && order.StartedById != User.GetUserId())
+        {
+            return Problem(title: "Solo puede registrar salidas en órdenes que usted inició", statusCode: StatusCodes.Status403Forbidden);
+        }
         var result = await stock.RegisterAsync(id, request, User.GetUserId(), cancellationToken);
         return result.Succeeded ? StatusCode(StatusCodes.Status201Created, result.Value) : Failure(result);
     }

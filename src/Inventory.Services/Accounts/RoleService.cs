@@ -1,4 +1,4 @@
-using Inventory.Data;
+using Inventory.Data.Repositories;
 using Inventory.Entities;
 using Inventory.Entities.Contracts;
 using Microsoft.AspNetCore.Identity;
@@ -14,15 +14,11 @@ public interface IRoleService
     Task<Result> UpdateAsync(Guid id, UpdateRoleRequest request, CancellationToken cancellationToken);
 }
 
-public sealed class RoleService(InventoryDbContext db, RoleManager<AppRole> roles) : IRoleService
+public sealed class RoleService(IAccountRepository repository, RoleManager<AppRole> roles, AuditLog audit) : IRoleService
 {
-    public async Task<IReadOnlyList<RoleResponse>> ListAsync(CancellationToken cancellationToken) =>
-        await db.Roles.AsNoTracking().OrderBy(role => role.NormalizedName)
-            .Select(role => new RoleResponse(role.Id, role.Name!, role.Description)).ToListAsync(cancellationToken);
+    public Task<IReadOnlyList<RoleResponse>> ListAsync(CancellationToken cancellationToken) => repository.ListRolesAsync(cancellationToken);
 
-    public Task<RoleResponse?> FindAsync(Guid id, CancellationToken cancellationToken) =>
-        db.Roles.AsNoTracking().Where(role => role.Id == id)
-            .Select(role => new RoleResponse(role.Id, role.Name!, role.Description)).SingleOrDefaultAsync(cancellationToken);
+    public Task<RoleResponse?> FindAsync(Guid id, CancellationToken cancellationToken) => repository.FindRoleAsync(id, cancellationToken);
 
     public async Task<Result<RoleResponse>> CreateAsync(CreateRoleRequest request, CancellationToken cancellationToken)
     {
@@ -30,19 +26,22 @@ public sealed class RoleService(InventoryDbContext db, RoleManager<AppRole> role
         var duplicate = Result<RoleResponse>.Fail(Result.Conflict("Ya existe un rol con ese nombre"));
         try
         {
-            return (await roles.CreateAsync(role)).Succeeded ? new RoleResponse(role.Id, role.Name, role.Description) : duplicate;
+            if (!(await roles.CreateAsync(role)).Succeeded) return duplicate;
         }
         catch (DbUpdateException exception) when (exception.IsUniqueViolation())
         {
             return duplicate;
         }
+        await audit.WriteAsync("Role.Created", "Role", role.Name, $"Rol {role.Name}: {role.Description}", cancellationToken);
+        return new RoleResponse(role.Id, role.Name, role.Description);
     }
 
     public async Task<Result> UpdateAsync(Guid id, UpdateRoleRequest request, CancellationToken cancellationToken)
     {
-        var description = request.Description.Trim();
-        var changed = await db.Roles.Where(role => role.Id == id)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(role => role.Description, description), cancellationToken);
-        return changed == 0 ? Result.NotFound("Rol no encontrado") : Result.Ok();
+        var changed = await repository.UpdateRoleDescriptionAsync(id, request.Description.Trim(), cancellationToken);
+        if (changed == 0) return Result.NotFound("Rol no encontrado");
+        var role = (await repository.FindRoleAsync(id, cancellationToken))!;
+        await audit.WriteAsync("Role.Updated", "Role", role.Name, $"Rol {role.Name}: {role.Description}", cancellationToken);
+        return Result.Ok();
     }
 }

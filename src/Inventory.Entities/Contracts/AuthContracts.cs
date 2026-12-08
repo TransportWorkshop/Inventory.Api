@@ -40,3 +40,21 @@ public sealed class LoginRequest
 public sealed record UserResponse(Guid Id, string Email, string DisplayName, string UserName, IReadOnlyList<string> Roles);
 
 public sealed record LoginResponse(string AccessToken, string TokenType, DateTimeOffset ExpiresAt, UserResponse User);
+
+public sealed class ConfirmEmailRequest
+{
+    [Required(ErrorMessage = "Falta el usuario.")]
+    public Guid? UserId { get; init; }
+
+    [Required(ErrorMessage = "Falta el código de confirmación.")]
+    [StringLength(2000, ErrorMessage = "El código de confirmación no es válido.")]
+    public string Code { get; init; } = string.Empty;
+}
+
+public sealed class ResendConfirmationRequest
+{
+    [Required(ErrorMessage = "El correo es obligatorio.")]
+    [EmailAddress(ErrorMessage = "El correo no tiene un formato válido.")]
+    [StringLength(254, ErrorMessage = "El correo no puede superar los 254 caracteres.")]
+    public string Email { get; init; } = string.Empty;
+}

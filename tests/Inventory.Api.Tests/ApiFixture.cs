@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Inventory.Entities.Contracts;
+using Inventory.Services;
 using Inventory.Services.Accounts;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -35,7 +36,9 @@ public sealed class ApiFixture : IAsyncLifetime
 
     public static string Unique(string prefix) => $"{prefix}-{Guid.NewGuid().ToString("N")[..12]}";
 
-    public async Task<ManagedUserResponse> CreateUserAsync(params string[] roles)
+    public Task<ManagedUserResponse> CreateUserAsync(params string[] roles) => CreateUserInBranchesAsync([1], roles);
+
+    public async Task<ManagedUserResponse> CreateUserInBranchesAsync(int[] branchIds, params string[] roles)
     {
         var userName = Unique("user");
         await using var scope = Factory.Services.CreateAsyncScope();
@@ -45,7 +48,8 @@ public sealed class ApiFixture : IAsyncLifetime
             UserName = userName,
             Email = $"{userName}@example.test",
             Password = Password,
-            Roles = roles.Length == 0 ? ["User"] : roles
+            Roles = roles.Length == 0 ? ["User"] : roles,
+            BranchIds = branchIds
         }, CancellationToken.None);
         Assert.True(result.Succeeded, result.Error);
         return result.Value!;
@@ -76,5 +80,24 @@ public sealed class InventoryApiFactory(string connectionString, int authenticat
         builder.UseSetting("ConnectionStrings:Inventory", connectionString);
         builder.UseSetting("Jwt:Key", "clave-de-pruebas-de-al-menos-treinta-y-dos-bytes");
         builder.UseSetting("RateLimiting:AuthenticationPermitLimit", authenticationPermitLimit.ToString());
+        builder.UseSetting("AccountEmail:FrontendUrl", "http://localhost:3000");
+        builder.UseSetting("Email:From", "panol@example.test");
+        builder.UseSetting("Email:Host", "smtp.invalid");
+        builder.ConfigureServices(services => services.AddSingleton<IEmailSender>(Outbox));
     }
+
+    public TestOutbox Outbox { get; } = new();
+}
+
+public sealed class TestOutbox : IEmailSender
+{
+    private readonly System.Collections.Concurrent.ConcurrentQueue<EmailMessage> messages = new();
+
+    public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
+    {
+        messages.Enqueue(message);
+        return Task.CompletedTask;
+    }
+
+    public EmailMessage LastTo(string address) => messages.Last(message => string.Equals(message.To, address, StringComparison.OrdinalIgnoreCase));
 }

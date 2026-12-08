@@ -1,4 +1,4 @@
-using Inventory.Data;
+using Inventory.Data.Repositories;
 using Inventory.Entities;
 using Inventory.Entities.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -12,19 +12,13 @@ public interface IStockService
     Task<Result<MovementResponse>> ReverseAsync(int movementId, string reason, Guid userId, CancellationToken cancellationToken);
 }
 
-public sealed class StockService(InventoryDbContext db, TimeProvider clock) : IStockService
+public sealed class StockService(IDatabaseRepository database, IStockMovementRepository movements, IPartRepository parts,
+    IWorkOrderRepository orders, TimeProvider clock) : IStockService
 {
-    private const string PartNotFound = "Repuesto no encontrado";
+    private const string AlreadyReversed = "El movimiento ya fue revertido";
 
-    public Task<PageResponse<MovementResponse>> HistoryAsync(int? partId, MovementType? type, int? workOrderId, int page, int pageSize, CancellationToken cancellationToken)
-    {
-        var query = db.StockMovements.AsNoTracking();
-        if (partId.HasValue) query = query.Where(movement => movement.PartId == partId.Value);
-        if (type.HasValue) query = query.Where(movement => movement.Type == type.Value);
-        if (workOrderId.HasValue) query = query.Where(movement => movement.WorkOrderId == workOrderId.Value);
-        return Project(query.OrderByDescending(movement => movement.CreatedAt).ThenByDescending(movement => movement.Id))
-            .ToPageAsync(page, pageSize, cancellationToken);
-    }
+    public Task<PageResponse<MovementResponse>> HistoryAsync(int? partId, MovementType? type, int? workOrderId, int page, int pageSize, CancellationToken cancellationToken) =>
+        movements.ListAsync(partId, type, workOrderId, page, pageSize, cancellationToken);
 
     public async Task<Result<MovementResponse>> RegisterAsync(int partId, MovementRequest request, Guid userId, CancellationToken cancellationToken)
     {
@@ -33,21 +27,19 @@ public sealed class StockService(InventoryDbContext db, TimeProvider clock) : IS
         var invalid = Validate(type, quantity, request.WorkOrderId);
         if (invalid is not null) return Result<MovementResponse>.Fail(Result.Invalid(invalid));
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        if (request.WorkOrderId is { } workOrderId)
+        await using var transaction = await database.BeginTransactionAsync(cancellationToken);
+        if (request.WorkOrderId is { } workOrderId && !await orders.LockAsync(workOrderId, onlyIfNotClosed: true, cancellationToken))
         {
-            var lockedOrders = await db.WorkOrders.Where(order => order.Id == workOrderId && order.Status != WorkOrderStatus.Closed)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(order => order.MovementCount, order => order.MovementCount + 1), cancellationToken);
-            if (lockedOrders == 0) return Result<MovementResponse>.Fail(Result.Conflict("La orden de trabajo no existe o está cerrada"));
+            return Result<MovementResponse>.Fail(Result.Conflict("La orden de trabajo no existe o está cerrada"));
         }
 
         var signedQuantity = type == MovementType.Exit ? -quantity : quantity;
-        var stockAfter = await ApplyStockAsync(partId, signedQuantity, cancellationToken);
+        var stockAfter = await parts.TryChangeStockAsync(partId, signedQuantity, cancellationToken);
         if (stockAfter is null)
         {
-            return Result<MovementResponse>.Fail(await db.Parts.AnyAsync(part => part.Id == partId, cancellationToken)
+            return Result<MovementResponse>.Fail(await parts.ExistsAsync(partId, cancellationToken)
                 ? Result.Conflict("Stock insuficiente para registrar el movimiento")
-                : Result.NotFound(PartNotFound));
+                : Result.NotFound("Repuesto no encontrado"));
         }
 
         var movement = new StockMovement
@@ -61,32 +53,22 @@ public sealed class StockService(InventoryDbContext db, TimeProvider clock) : IS
             UserId = userId,
             CreatedAt = clock.GetUtcNow()
         };
-        db.StockMovements.Add(movement);
-        await db.SaveChangesAsync(cancellationToken);
+        await movements.AddAsync(movement, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return await FindAsync(movement.Id, cancellationToken);
+        return await movements.GetAsync(movement.Id, cancellationToken);
     }
 
     public async Task<Result<MovementResponse>> ReverseAsync(int movementId, string reason, Guid userId, CancellationToken cancellationToken)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var original = await db.StockMovements.AsNoTracking().Where(movement => movement.Id == movementId)
-            .Select(movement => new { movement.PartId, movement.Type, movement.Quantity, movement.WorkOrderId })
-            .SingleOrDefaultAsync(cancellationToken);
+        await using var transaction = await database.BeginTransactionAsync(cancellationToken);
+        var original = await movements.FindSummaryAsync(movementId, cancellationToken);
         if (original is null) return Result<MovementResponse>.Fail(Result.NotFound("Movimiento no encontrado"));
         if (original.Type == MovementType.Reversal) return Result<MovementResponse>.Fail(Result.Conflict("Una reversión no puede revertirse"));
-        if (await db.StockMovements.AnyAsync(movement => movement.ReversesId == movementId, cancellationToken))
-        {
-            return Result<MovementResponse>.Fail(Result.Conflict("El movimiento ya fue revertido"));
-        }
+        if (await movements.IsReversedAsync(movementId, cancellationToken)) return Result<MovementResponse>.Fail(Result.Conflict(AlreadyReversed));
 
-        if (original.WorkOrderId is { } workOrderId)
-        {
-            await db.WorkOrders.Where(order => order.Id == workOrderId)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(order => order.MovementCount, order => order.MovementCount + 1), cancellationToken);
-        }
+        if (original.WorkOrderId is { } workOrderId) await orders.LockAsync(workOrderId, onlyIfNotClosed: false, cancellationToken);
 
-        var stockAfter = await ApplyStockAsync(original.PartId, -original.Quantity, cancellationToken);
+        var stockAfter = await parts.TryChangeStockAsync(original.PartId, -original.Quantity, cancellationToken);
         if (stockAfter is null) return Result<MovementResponse>.Fail(Result.Conflict("Stock insuficiente para revertir el movimiento"));
 
         var reversal = new StockMovement
@@ -101,17 +83,16 @@ public sealed class StockService(InventoryDbContext db, TimeProvider clock) : IS
             UserId = userId,
             CreatedAt = clock.GetUtcNow()
         };
-        db.StockMovements.Add(reversal);
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            await movements.AddAsync(reversal, cancellationToken);
         }
         catch (DbUpdateException exception) when (exception.IsUniqueViolation())
         {
-            return Result<MovementResponse>.Fail(Result.Conflict("El movimiento ya fue revertido"));
+            return Result<MovementResponse>.Fail(Result.Conflict(AlreadyReversed));
         }
         await transaction.CommitAsync(cancellationToken);
-        return await FindAsync(reversal.Id, cancellationToken);
+        return await movements.GetAsync(reversal.Id, cancellationToken);
     }
 
     private static string? Validate(MovementType type, int quantity, int? workOrderId) => type switch
@@ -123,22 +104,4 @@ public sealed class StockService(InventoryDbContext db, TimeProvider clock) : IS
         not MovementType.Exit when workOrderId is not null => "Solo las salidas se vinculan a una orden de trabajo",
         _ => null
     };
-
-    private async Task<int?> ApplyStockAsync(int partId, int signedQuantity, CancellationToken cancellationToken)
-    {
-        var part = db.Parts.Where(item => item.Id == partId);
-        part = signedQuantity < 0
-            ? part.Where(item => item.Stock >= -signedQuantity)
-            : part.Where(item => item.Stock <= int.MaxValue - signedQuantity);
-        var changed = await part.ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Stock, item => item.Stock + signedQuantity), cancellationToken);
-        return changed == 0 ? null : await db.Parts.Where(item => item.Id == partId).Select(item => item.Stock).SingleAsync(cancellationToken);
-    }
-
-    private async Task<Result<MovementResponse>> FindAsync(int id, CancellationToken cancellationToken) =>
-        await Project(db.StockMovements.AsNoTracking().Where(movement => movement.Id == id)).SingleAsync(cancellationToken);
-
-    private IQueryable<MovementResponse> Project(IQueryable<StockMovement> query) =>
-        query.Select(movement => new MovementResponse(movement.Id, movement.PartId, movement.Part.Code, movement.Part.Name, movement.Type,
-            movement.Quantity, movement.StockAfter, movement.Reason, movement.WorkOrderId, movement.ReversesId,
-            db.StockMovements.Any(reversal => reversal.ReversesId == movement.Id), movement.User.DisplayName, movement.CreatedAt));
 }

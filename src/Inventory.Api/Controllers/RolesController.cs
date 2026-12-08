@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Inventory.Api.Controllers;
 
 [Route("api/roles")]
-[Authorize(Policy = AuthSetup.AdministratorPolicy)]
+[Authorize(Policy = AuthSetup.ManagementPolicy)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
 public sealed class RolesController(IRoleService roles) : ApiControllerBase
@@ -24,6 +24,7 @@ public sealed class RolesController(IRoleService roles) : ApiControllerBase
         await roles.FindAsync(id, cancellationToken) is { } role ? Ok(role) : NotFoundProblem("Rol no encontrado");
 
     [HttpPost]
+    [Authorize(Policy = AuthSetup.AdministratorPolicy)]
     [ProducesResponseType<RoleResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -34,6 +35,7 @@ public sealed class RolesController(IRoleService roles) : ApiControllerBase
     }
 
     [HttpPut("{id:guid}")]
+    [Authorize(Policy = AuthSetup.AdministratorPolicy)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

@@ -1,8 +1,7 @@
 using System.ComponentModel.DataAnnotations;
-using Inventory.Data;
+using Inventory.Data.Repositories;
 using Inventory.Entities;
 using Inventory.Entities.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Services.Accounts;
 
@@ -31,13 +30,11 @@ public enum AdminInitializationResult
     Rejected
 }
 
-public sealed class AdminInitializer(InventoryDbContext db, IUserService accounts)
+public sealed class AdminInitializer(IAccountRepository repository, IUserService accounts)
 {
     public async Task<AdminInitializationResult> InitializeAsync(BootstrapAdminOptions options, CancellationToken cancellationToken)
     {
-        var hasAdministrator = await db.UserRoles.AnyAsync(link =>
-            db.Roles.Any(role => role.Id == link.RoleId && role.NormalizedName == "ADMINISTRATOR"), cancellationToken);
-        if (hasAdministrator) return AdminInitializationResult.AdministratorExists;
+        if (await repository.AnyAdministratorAsync(cancellationToken)) return AdminInitializationResult.AdministratorExists;
 
         var created = await accounts.CreateAsync(new CreateUserRequest
         {
