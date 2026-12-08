@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-test:
@@ -38,3 +38,46 @@ jobs:
       - run: dotnet restore
       - run: dotnet build --no-restore -c Release -warnaserror
       - run: dotnet test --no-build -c Release
+
+  deploy:
+    needs: build-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://myinventorydev.runasp.net
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - run: dotnet publish src/Inventory.Api -c Release -o publish
+
+      - name: Deploy with Web Deploy
+        shell: pwsh
+        env:
+          WEBSITE_NAME: ${{ secrets.WEBSITE_NAME }}
+          SERVER_COMPUTER_NAME: ${{ secrets.SERVER_COMPUTER_NAME }}
+          SERVER_USERNAME: ${{ secrets.SERVER_USERNAME }}
+          SERVER_PASSWORD: ${{ secrets.SERVER_PASSWORD }}
+        run: |
+          $msdeploy = @('C:\Program Files\IIS\Microsoft Web Deploy V3\msdeploy.exe', 'C:\Program Files (x86)\IIS\Microsoft Web Deploy V3\msdeploy.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $msdeploy) { throw 'msdeploy.exe not found on runner' }
+          $source = Join-Path $PWD 'publish'
+          $dest = "contentPath=$env:WEBSITE_NAME,computerName=$env:SERVER_COMPUTER_NAME/msdeploy.axd?site=$env:WEBSITE_NAME,userName=$env:SERVER_USERNAME,password=$env:SERVER_PASSWORD,authType=Basic"
+          & $msdeploy -verb:sync "-source:contentPath=$source" "-dest:$dest" -enableRule:AppOffline -enableRule:DoNotDeleteRule -retryAttempts:3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          for path in /api/health /api/ready; do
+            curl -fsS --retry 10 --retry-delay 10 --retry-all-errors "https://myinventorydev.runasp.net$path"
+            echo
+          done

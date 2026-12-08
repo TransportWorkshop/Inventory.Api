@@ -132,6 +132,53 @@ Antes de cualquier migración posterior sobre una base con datos: en el panel, B
    - Reiniciar la API y comprobar que el enlace siga sirviendo (Data Protection).
    - Revisar en celular, en claro y en oscuro.
 
+### Despliegue automático con GitHub Actions
+
+Cada repositorio tiene un solo workflow, `.github/workflows/ci.yml`:
+
+| Evento | Qué corre | ¿Publica? |
+|---|---|---|
+| Pull request hacia `main` | API: compilación Release con advertencias como errores y pruebas. Web: TypeScript, ESLint y build. | No |
+| Push a `main` (merge del PR) | Las mismas verificaciones; si pasan, el job `deploy` | Sí, al entorno `production` |
+| Push a cualquier otra rama | Nada | No |
+
+El job `deploy` usa el entorno de GitHub `production` (Settings > Environments): solo acepta la rama `main` y guarda los secretos. Si el entorno tiene revisores obligatorios, el despliegue espera la aprobación en la pestaña Actions.
+
+- **API:** `dotnet publish` dependiente del framework y Web Deploy (puerto 8172, HTTPS) con `msdeploy.exe` del runner Windows. Usa `AppOffline` para liberar los archivos y `DoNotDeleteRule` para no borrar nada del servidor. Después consulta `/api/health` y `/api/ready`. Secretos: `WEBSITE_NAME` (siteXXXX), `SERVER_COMPUTER_NAME` (`https://siteXXXX.siteasp.net:8172`), `SERVER_USERNAME` y `SERVER_PASSWORD`, de Deploy > Visual Studio access con WebDeploy habilitado.
+- **Frontend:** Vercel CLI con `vercel pull`, `vercel build --prod` y `vercel deploy --prebuilt --prod`; después consulta `/login`. Secretos: `VERCEL_TOKEN` (Account Settings > Tokens, alcance del equipo del proyecto), `VERCEL_ORG_ID` y `VERCEL_PROJECT_ID` (Project Settings > General).
+- Las variables de entorno siguen en los paneles de MonsterASP y Vercel; el workflow no las toca.
+- Un push nuevo a `main` no cancela un despliegue en curso: espera su turno.
+
+#### Actualización normal
+
+1. Rama `feature/...`, PR hacia `main`, revisión y verificaciones en verde.
+2. Si el frontend necesita endpoints nuevos, publicar primero la API: merge del PR de la API, esperar el despliegue en verde y después merge del PR del frontend.
+3. Merge. Comprobar en Actions que `deploy` terminó en verde y que el commit publicado es el del merge.
+
+#### Si falla una verificación
+
+- Falla en el PR: no se publica nada. Corregir en la misma rama.
+- Falla `deploy` de la API antes de subir archivos: el sitio sigue con la versión anterior.
+- Falla la prueba posterior de la API: revisar el log del job, el sitio en el panel y `/api/ready`. Un 503 suele indicar migraciones pendientes o falta de conexión a la base. Si no se resuelve rápido, revertir.
+- Si se cancela el job en medio de Web Deploy, entrar al panel y comprobar que el sitio quedó iniciado (Overview > Start).
+
+#### Actualización con migración
+
+La API nunca migra al iniciar. Si el PR agrega una migración:
+
+1. Antes del merge, revisar el SQL: `dotnet ef migrations script <última aplicada> --idempotent ...` (sección 4). Las migraciones deben ser compatibles con la versión anterior de la API (agregar, no borrar ni renombrar), para que el orden base-luego-código no rompa nada.
+2. En el panel: Backups > Create BAK file > Download, y `RESTORE VERIFYONLY` en la PC.
+3. Activar el acceso remoto a la base, aplicar el script con `sqlcmd -I -b` y volver a desactivarlo.
+4. Merge del PR. El despliegue corre y `/api/ready` debe responder 200.
+
+Con revisores obligatorios en `production`, aprobar el despliegue recién después del paso 3.
+
+#### Reversión
+
+- **API:** Actions > CI > `Re-run jobs` sobre la ejecución de `main` del commit anterior que funcionaba, o revertir el commit con `git revert` y hacer merge. Web Deploy publica esa versión.
+- **Frontend:** en Vercel, Deployments > despliegue anterior > Promote to Production (instantáneo), o `git revert` y merge.
+- **Base:** solo si una migración dañó datos. Restaurar el `.bak` del paso 2 desde Backups > Restore; el panel hace una copia de seguridad antes. Se pierden los cambios posteriores a la copia. Después volver a publicar la API compatible con esa base.
+
 ## 6. Traslado de los datos de prueba
 
 ### Origen y destino
