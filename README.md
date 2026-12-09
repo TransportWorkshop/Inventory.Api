@@ -142,8 +142,9 @@ Políticas en `AuthSetup`. Cualquier cuenta autenticada consulta los datos de su
 |---|---|
 | Repuestos, categorías, entradas, ajustes y reversiones (`Catalog`) | `Administrator`, `Manager`, `StoreKeeper` |
 | Salidas a órdenes (`StockExit`) | `Catalog` más `WorkshopChief` y `Mechanic`. El mecánico solo registra salidas en órdenes que él pasó a En curso (403 en otro caso). |
-| Vehículos, órdenes, cierre de órdenes y clientes (`Fleet`) | `Administrator`, `Manager`, `WorkshopChief` |
+| Gestión de vehículos, creación y edición de órdenes y clientes (`Fleet`) | `Administrator`, `Manager`, `WorkshopChief` |
 | Pasar una orden a En curso (`WorkProgress`) | `Fleet` más `Mechanic` |
+| Cerrar una orden en curso | `Fleet` más `Mechanic`; la transición sigue registrando quién la cerró. Cambio autorizado por el líder técnico. |
 | Auditoría, usuarios y consulta de roles y empresas (`Management`) | `Administrator`, `Manager`. El gerente no asigna los roles `Administrator` ni `Manager` ni modifica esas cuentas (403). |
 | Alta y edición de roles, empresas y locales (`Administrator`) | `Administrator` |
 

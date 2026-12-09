@@ -58,7 +58,7 @@ public sealed class WorkOrdersController(IWorkOrderService orders) : ApiControll
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> ChangeStatus(int id, ChangeWorkOrderStatusRequest request, CancellationToken cancellationToken)
     {
-        if (request.Status != WorkOrderStatus.InProgress && !User.IsInAnyRole(AuthSetup.FleetRoles)) return Forbid();
+        if (request.Status is not (WorkOrderStatus.InProgress or WorkOrderStatus.Closed) && !User.IsInAnyRole(AuthSetup.FleetRoles)) return Forbid();
         return FromResult(await orders.ChangeStatusAsync(id, request.Status!.Value, User.GetUserId(), cancellationToken));
     }
 }

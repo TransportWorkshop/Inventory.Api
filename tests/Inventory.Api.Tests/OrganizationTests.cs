@@ -97,7 +97,7 @@ public sealed class OrganizationTests(ApiFixture api)
             .AssertProblemAsync(HttpStatusCode.Forbidden, "Solo puede registrar salidas en órdenes que usted inició");
         var chiefExit = await api.ClientForAsync("WorkshopChief");
         await (await chiefExit.PostAsJsonAsync($"/api/parts/{part.Id}/movements", new { type = "Exit", quantity = 1, reason = "Uso", workOrderId = othersOrder.Id })).AssertStatusAsync(HttpStatusCode.Created);
-        await (await mechanic.PutAsJsonAsync($"/api/work-orders/{order.Id}/status", new { status = "Closed" })).AssertStatusAsync(HttpStatusCode.Forbidden);
+        await (await mechanic.PutAsJsonAsync($"/api/work-orders/{order.Id}/status", new { status = "Closed" })).AssertStatusAsync(HttpStatusCode.NoContent);
         await (await mechanic.PostAsJsonAsync("/api/vehicles", new { plate = ApiFixture.Unique("mx"), internalNumber = "1", brand = "Iveco", model = "Daily", isEnabled = true })).AssertStatusAsync(HttpStatusCode.Forbidden);
 
         var chief = await api.ClientForAsync("WorkshopChief");
